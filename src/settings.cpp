@@ -1,6 +1,6 @@
 /*
-Plugin Name
-Copyright (C) <Year> <Developer> <Email Address>
+Drone - PTZ camera control for OBS Studio
+Copyright (C) 2026 Voidscape Development
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -16,19 +16,21 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
-#include <obs-module.h>
-#include <plugin-support.h>
+#include "settings.hpp"
 
-OBS_DECLARE_MODULE()
-OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
-
-bool obs_module_load(void)
+void showSettings(QWidget *parent)
 {
-	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
-	return true;
-}
-
-void obs_module_unload(void)
-{
-	obs_log(LOG_INFO, "plugin unloaded");
+	Dialog s(parent);
+	s.d.setObjectName("droneRoot");
+	s.d.setStyleSheet(styleSheet());
+	s.d.setWindowTitle(T("Settings.Title"));
+	s.d.resize(840, 620);
+	s.tabs->setContentsMargins(20, 14, 20, 0);
+	s.tabs->setSpacing(4);
+	s.tabs->addWidget(label(T("Settings.Title"), "title"));
+	s.tabs->addSpacing(20);
+	QObject::connect(s.group, &QButtonGroup::idClicked, s.pages, &QStackedWidget::setCurrentIndex);
+	camerasPage(s);
+	if (s.ok)
+		drone->save();
 }

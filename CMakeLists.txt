@@ -4,8 +4,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCO
 
 project(${_name} VERSION ${_version})
 
-option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
-option(ENABLE_QT "Use Qt functionality" OFF)
+option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" ON)
+option(ENABLE_QT "Use Qt functionality" ON)
 option(ENABLE_BUILD_LEGACY "Enable legacy build" ON)
 
 include(compilerconfig)
@@ -23,8 +23,8 @@ if(ENABLE_FRONTEND_API)
 endif()
 
 if(ENABLE_QT)
-  find_package(Qt6 COMPONENTS Widgets Core)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets)
+  find_package(Qt6 COMPONENTS Widgets Core Network Svg)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Network Qt6::Svg)
   target_compile_options(
     ${CMAKE_PROJECT_NAME}
     PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
@@ -35,6 +35,54 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
+# SDL3 (joystick subsystem only) is built from source and linked statically
+include(FetchContent)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(SDL_SHARED OFF)
+set(SDL_STATIC ON)
+set(SDL_TEST_LIBRARY OFF)
+set(SDL_UNIX_CONSOLE_BUILD ON)
+foreach(
+  _subsystem
+  AUDIO
+  VIDEO
+  GPU
+  RENDER
+  CAMERA
+  SENSOR
+  POWER
+  DIALOG
+)
+  set(SDL_${_subsystem} OFF)
+endforeach()
+set(_warning_as_error ${CMAKE_COMPILE_WARNING_AS_ERROR})
+set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+FetchContent_Declare(
+  SDL3
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+  GIT_TAG release-3.2.26
+  GIT_SHALLOW ON
+  EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(SDL3)
+set(CMAKE_COMPILE_WARNING_AS_ERROR ${_warning_as_error})
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3-static)
+
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE
+    src/drone.cpp
+    src/drone.hpp
+    src/ui.hpp
+    src/dock.cpp
+    src/settings.cpp
+    src/settings.hpp
+    src/settings-cameras.cpp
+    src/settings-controller.cpp
+    src/settings-scenes.cpp
+    src/joystick.cpp
+    src/visca.cpp
+    src/onvif.cpp
+)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
