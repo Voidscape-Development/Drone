@@ -229,4 +229,5 @@ void controllerPage(Dialog &s)
 			     {"deadzone", deadzone->value()},
 			     {"axes", axisOut},
 			     {"buttons", btnOut}};
+	drone->joystick->configure(drone->controller);
 }

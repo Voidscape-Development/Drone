@@ -251,6 +251,7 @@ void Drone::load()
 	speed = o["speed"].toDouble(0.5);
 	zoomSpeed = o["zoomSpeed"].toDouble(0.5);
 	controller = o["controller"].toObject();
+	joystick->configure(controller);
 	scenePresets = o["scenePresets"].toArray();
 	setCameras(o["cameras"].toArray());
 
@@ -279,9 +280,12 @@ void Drone::save()
 		{"hotkeys", QJsonDocument::fromJson(obs_data_get_json(keys)).object()},
 	};
 	QDir().mkpath(QFileInfo(configFile()).path());
+	// OBS asks plugins to save often; only touch the disk when something changed
+	static QByteArray written;
+	const QByteArray json = QJsonDocument(o).toJson();
 	QFile f(configFile());
-	if (f.open(QIODevice::WriteOnly))
-		f.write(QJsonDocument(o).toJson());
+	if (json != written && f.open(QIODevice::WriteOnly) && f.write(json) == json.size())
+		written = json;
 }
 
 bool obs_module_load(void)

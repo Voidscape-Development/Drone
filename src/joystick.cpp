@@ -22,6 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <SDL3/SDL_main.h>
 #include <cmath>
 
+// Poll rate with a controller open, and how often to look for one otherwise
+static const int activeInterval = 33, idleInterval = 1000;
+
 Joystick::Joystick(QObject *parent) : QObject(parent)
 {
 	SDL_SetMainReady();
@@ -32,7 +35,19 @@ Joystick::Joystick(QObject *parent) : QObject(parent)
 		return;
 	}
 	connect(&timer, &QTimer::timeout, this, &Joystick::poll);
-	timer.start(33);
+	timer.start(idleInterval);
+}
+
+void Joystick::configure(const QJsonObject &cfg)
+{
+	want = cfg["device"].toString();
+	deadzone = cfg["deadzone"].toDouble(0.15);
+	axisMap.clear();
+	actions.clear();
+	for (const QJsonValue &a : cfg["axes"].toArray())
+		axisMap.append({(int)axisFuncs.indexOf(a["func"].toString()), a["invert"].toBool()});
+	for (const QJsonValue &b : cfg["buttons"].toArray())
+		actions << actionsOf(b);
 }
 
 Joystick::~Joystick()
@@ -81,10 +96,10 @@ int Joystick::buttons()
 void Joystick::poll()
 {
 	SDL_UpdateJoysticks();
-	const QString want = drone->controller["device"].toString();
 	if (joy && (!SDL_JoystickConnected(joy) || (!want.isEmpty() && want != SDL_GetJoystickName(joy)))) {
 		SDL_CloseJoystick(joy);
 		joy = nullptr;
+		timer.setInterval(idleInterval);
 		emit drone->changed();
 		drone->move(0, 0);
 		drone->zoom(0);
@@ -100,19 +115,20 @@ void Joystick::poll()
 		down.clear();
 		if (!joy)
 			return;
+		timer.setInterval(activeInterval);
 		emit drone->changed();
 	}
 
 	// Axes: deadzone, then a squared curve for finer control around the centre
-	const double dz = drone->controller["deadzone"].toDouble(0.15);
-	const QJsonArray axisCfg = drone->controller["axes"].toArray();
+	const double dz = deadzone;
 	double v[4] = {};
-	for (int i = 0; i < axes() && i < axisCfg.size(); i++) {
-		const QJsonObject a = axisCfg[i].toObject();
-		const qsizetype f = axisFuncs.indexOf(a["func"].toString());
+	for (int i = 0; i < axes() && i < axisMap.size(); i++) {
+		const int f = axisMap[i].func;
+		if (f <= 0)
+			continue;
 		const double x = SDL_GetJoystickAxis(joy, i) / 32767.0, m = (std::abs(x) - dz) / (1 - dz);
-		if (f > 0 && m > 0)
-			v[f - 1] += std::min(m * m, 1.0) * ((x < 0) != a["invert"].toBool() ? -1 : 1);
+		if (m > 0)
+			v[f - 1] += std::min(m * m, 1.0) * ((x < 0) != axisMap[i].invert ? -1 : 1);
 	}
 	if (v[0] != last[0] || v[1] != last[1])
 		drone->move(v[0] * drone->speed, v[1] * drone->speed);
@@ -122,7 +138,6 @@ void Joystick::poll()
 		drone->focus(v[3] * drone->zoomSpeed);
 	std::copy(v, v + 4, last);
 
-	const QJsonArray btnCfg = drone->controller["buttons"].toArray();
 	const int plain = plainButtons();
 	down.resize(buttons());
 	for (int i = 0; i < down.size(); i++) {
@@ -133,7 +148,7 @@ void Joystick::poll()
 		down[i] = on;
 		if (on && onButton)
 			onButton(i);
-		for (const QJsonValue &a : actionsOf(btnCfg[i]))
+		for (const QJsonValue &a : actions.value(i))
 			drone->run(a.toObject(), on);
 	}
 }

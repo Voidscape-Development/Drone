@@ -71,11 +71,21 @@ class Joystick : public QObject {
 	QTimer timer;
 	QList<bool> down;
 	double last[4] = {};
+	// Controller settings, parsed once by configure() rather than on every poll
+	struct Axis {
+		int func;
+		bool invert;
+	};
+	QString want;
+	double deadzone = 0.15;
+	QList<Axis> axisMap;
+	QList<QJsonArray> actions;
 	void poll();
 
 public:
 	std::function<void(int)> onButton; // settings dialog hook
 	Joystick(QObject *parent);
+	void configure(const QJsonObject &cfg);
 	~Joystick();
 	QStringList devices();
 	int axes();

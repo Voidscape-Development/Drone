@@ -22,6 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPainter>
 #include <QScrollArea>
 #include <QSlider>
+#include <QTimer>
+#include <memory>
+#include <QElapsedTimer>
 #include <QSvgRenderer>
 
 QIcon svgIcon(const QString &path, const QString &color, int size, double stroke)
@@ -309,7 +312,23 @@ QWidget *createDock(QWidget *parent)
 	QObject::connect(af, &QPushButton::clicked, drone, [] { drone->run({{"type", "af_toggle"}}, true); });
 	QObject::connect(onePush, &QPushButton::clicked, drone, [] { drone->run({{"type", "one_push"}}, true); });
 
+	auto tilesShown = std::make_shared<QString>();
+	auto clearLayout = [](QLayout *l) {
+		while (QLayoutItem *item = l->takeAt(0)) {
+			delete item->widget();
+			delete item;
+		}
+	};
 	auto refresh = [=] {
+		QElapsedTimer PERF;
+		PERF.start();
+		struct PerfLog {
+			QElapsedTimer &t;
+			~PerfLog()
+			{
+				blog(LOG_INFO, "[drone] PERF refresh %lld us", (long long)(t.nsecsElapsed() / 1000));
+			}
+		} perfLog{PERF};
 		Camera *c = drone->cam();
 		const bool live = c && c->cfg["lock"].toBool(true) && drone->live(c), locked = drone->locked(c);
 		const bool saving = store->isChecked();
@@ -319,16 +338,20 @@ QWidget *createDock(QWidget *parent)
 				     .arg(joy.isEmpty() ? "#6b7283" : "#5fd38d",
 					  joy.isEmpty() ? T("Dock.NoController") : joy.toHtmlEscaped()));
 
-		// One tile per camera: tally line above the name
-		while (QLayoutItem *item = tiles->takeAt(0)) {
-			delete item->widget();
-			delete item;
-		}
+		// One tile per camera: tally line above the name. Rebuilt only when what they show changes.
 		static const char *tallyColor[][2] = {{"#6b7283", "#9aa1b2"},
 						      {"#5fd38d", "#8fe3b1"},
 						      {"#ff5a52", "#ff9a94"}};
-		for (int i = 0; i < drone->cameras.size(); i++) {
-			const int t = drone->tally(drone->cameras[i]);
+		QList<int> tally;
+		QString shown = QString::number(drone->current);
+		for (Camera *each : drone->cameras) {
+			tally << drone->tally(each);
+			shown += QString("\n%1%2").arg(tally.last()).arg(each->name());
+		}
+		if (std::exchange(*tilesShown, shown) != shown)
+			clearLayout(tiles);
+		for (int i = tiles->count(); i < drone->cameras.size(); i++) {
+			const int t = tally[i];
 			auto *tile = tileButton(56);
 			auto *top = tileRow(tile);
 			dot(top, tallyColor[t][0]);
@@ -338,9 +361,8 @@ QWidget *createDock(QWidget *parent)
 			setProp(tile, "on", i == drone->current);
 			QObject::connect(tile, &QPushButton::clicked, drone, [i] { drone->select(i); });
 			tiles->addWidget(tile, i / 3, i % 3);
+			tiles->setColumnStretch(i % 3, 1);
 		}
-		for (int i = 0; i < 3; i++)
-			tiles->setColumnStretch(i, 1);
 
 		lock->setVisible(live);
 		lockText->setText(
@@ -351,7 +373,7 @@ QWidget *createDock(QWidget *parent)
 		motion->setEnabled(c && !locked);
 		fade->setOpacity(c && !locked ? 1 : 0.4);
 
-		afDot->setStyleSheet(dotStyle(c && c->af ? "#5b8cff" : "#6b7283"));
+		setStyle(afDot, dotStyle(c && c->af ? "#5b8cff" : "#6b7283"));
 		afText->setText(T(c && c->af ? "Dock.AfOn" : "Dock.AfOff"));
 		setProp(af, "on", c && c->af);
 		speed->setValue(qRound(drone->speed * 100));
@@ -364,9 +386,9 @@ QWidget *createDock(QWidget *parent)
 			presetButtons[i]->setVisible(i < (c ? presetCount(c->cfg) : 9));
 			const QString name = c ? c->cfg.value("presets")[i].toString() : "";
 			const bool on = c && c->lastPreset == i + 1;
-			presetNum[i]->setStyleSheet(QString("font-size: 11px; font-weight: 700; color: %1;")
-							    .arg(on ? "#9db8ff" : "#9aa1b2"));
-			presetName[i]->setStyleSheet(name.isEmpty() ? "color: #9aa1b2;" : "");
+			setStyle(presetNum[i], QString("font-size: 11px; font-weight: 700; color: %1;")
+						       .arg(on ? "#9db8ff" : "#9aa1b2"));
+			setStyle(presetName[i], name.isEmpty() ? "color: #9aa1b2;" : "");
 			presetName[i]->setText(name.isEmpty() ? T("Dock.Empty") : name);
 			setProp(presetButtons[i], "on", on);
 			setProp(presetButtons[i], "save", saving && !on);
@@ -374,7 +396,16 @@ QWidget *createDock(QWidget *parent)
 		}
 	};
 	QObject::connect(store, &QPushButton::toggled, dock, refresh);
-	QObject::connect(drone, &Drone::changed, dock, refresh);
+	// Several changes in one event (a multi-action button, a scene switch) update the dock once
+	auto pending = std::make_shared<bool>(false);
+	QObject::connect(drone, &Drone::changed, dock, [=] {
+		if (std::exchange(*pending, true))
+			return;
+		QTimer::singleShot(0, dock, [=] {
+			*pending = false;
+			refresh();
+		});
+	});
 	refresh();
 	return scroll;
 }

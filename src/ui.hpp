@@ -88,6 +88,13 @@ inline QPushButton *iconButton(const char *icon, const char *kind, const QString
 	return b;
 }
 
+// setStyleSheet() re-parses and re-polishes even when nothing changed
+inline void setStyle(QWidget *w, const QString &style)
+{
+	if (w->styleSheet() != style)
+		w->setStyleSheet(style);
+}
+
 // Tile button built from rows of child labels. Each label is centred on its own metrics, which
 // mixed-size rich text is not.
 inline QPushButton *tileButton(int height)
