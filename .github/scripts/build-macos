@@ -115,7 +115,7 @@ build() {
 
   log_group "Building ${product_name}..."
   run_xcodebuild() {
-    if (( 1 )) { # TEMP: raw output to expose hidden error
+    if (( debug )) {
       xcodebuild ${@}
     } else {
       if [[ ${GITHUB_EVENT_NAME} == push ]] {
