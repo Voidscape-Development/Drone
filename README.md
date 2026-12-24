@@ -39,7 +39,7 @@ cmake --preset ubuntu-x86_64   # or windows-x64 / macos
 cmake --build --preset ubuntu-x86_64
 ```
 
-GitHub Actions builds Windows, macOS and Ubuntu packages for every pull request and for pushes to `main`. Pushing a semantic version tag (e.g. `1.0.0`) creates a draft release.
+GitHub Actions builds Windows, macOS and Ubuntu packages for every pull request and for pushes to `master`. Pushing a semantic version tag (e.g. `1.0.0`) creates a draft release.
 
 ## License
 
