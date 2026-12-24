@@ -95,6 +95,7 @@ QString styleSheet()
 	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; margin: 0; min-height: 30px; }
 #droneRoot QComboBox:disabled { color: #9aa1b2; }
 #droneRoot QComboBox::drop-down { border: none; width: 22px; }
+#droneRoot QSlider { background: transparent; min-height: 20px; }
 #droneRoot QSlider::groove:horizontal { height: 6px; background: #2e323d; border-radius: 3px; }
 #droneRoot QSlider::sub-page:horizontal { background: #5b8cff; border-radius: 3px; }
 #droneRoot QSlider::handle:horizontal { width: 16px; margin: -5px 0; border-radius: 8px; background: #5b8cff; }
