@@ -167,25 +167,21 @@ static QString presetLabel(const QJsonObject &cam, int n)
 	return T("Settings.PresetN").arg(n) + (name.isEmpty() ? "" : " \u00b7 " + name);
 }
 
-void showSettings(QWidget *parent)
-{
-	QDialog d(parent);
-	d.setObjectName("droneRoot");
-	d.setStyleSheet(styleSheet());
-	d.setWindowTitle(T("Settings.Title"));
-	d.resize(840, 620);
-	auto *root = new QVBoxLayout(&d);
-	root->setContentsMargins(0, 0, 0, 0);
-	root->setSpacing(0);
-
-	auto *tabs = new QHBoxLayout;
-	auto *pages = new QStackedWidget;
-	auto *group = new QButtonGroup(&d);
-	tabs->setContentsMargins(20, 14, 20, 0);
-	tabs->setSpacing(4);
-	tabs->addWidget(label(T("Settings.Title"), "title"));
-	tabs->addSpacing(20);
-	auto addPage = [&](const char *title, QLayout *content) {
+// The dialog is built by a chain of functions: each page builds itself and calls the next, and the
+// last one runs the dialog, so every page's locals stay alive while it is open. Each page stores its
+// own settings once the chain returns. (A single function for all of it crashes MSVC with C1001.)
+struct Dialog {
+	QDialog d;
+	QHBoxLayout *tabs = new QHBoxLayout;
+	QStackedWidget *pages = new QStackedWidget;
+	QButtonGroup *group = new QButtonGroup(&d);
+	QJsonArray cams;
+	QStringList scenes;
+	std::function<void()> buildCards;
+	bool ok = false;
+	Dialog(QWidget *parent) : d(parent) {}
+	void addPage(const char *title, QLayout *content)
+	{
 		auto *tab = new QPushButton(T(title));
 		auto *page = new QWidget;
 		tab->setProperty("kind", "tab");
@@ -195,11 +191,404 @@ void showSettings(QWidget *parent)
 		group->addButton(tab, pages->count());
 		tabs->addWidget(tab);
 		pages->addWidget(page);
+	}
+};
+
+static void scenesPage(Dialog &s)
+{
+	QDialog &d = s.d;
+	const QJsonArray &cams = s.cams;
+	const QStringList &scenes = s.scenes;
+	std::function<void()> &buildCards = s.buildCards;
+	QButtonGroup *group = s.group;
+
+	// ---------- Scene presets: one card per scene, one row per camera move ----------
+	QList<SceneMoves> moves;
+	for (const QJsonValue &v : std::as_const(drone->scenePresets)) {
+		auto it = std::find_if(moves.begin(), moves.end(),
+				       [&](const SceneMoves &m) { return m.first == v["scene"].toString(); });
+		if (it == moves.end())
+			it = moves.insert(moves.end(), SceneMoves(v["scene"].toString(), QJsonArray()));
+		it->second << v;
+	}
+	OBSSourceAutoRelease program = obs_frontend_get_current_scene();
+	OBSSourceAutoRelease preview = obs_frontend_get_current_preview_scene();
+	const QString programName = program ? obs_source_get_name(program) : "";
+	const QString previewName = preview ? obs_source_get_name(preview) : "";
+	auto *scenePage = new QVBoxLayout, *sceneCards = new QVBoxLayout;
+	auto *sceneTop = new QHBoxLayout;
+	auto *sceneNote = new QLabel(T("Settings.SceneHint"));
+	auto *addScene = new QPushButton(T("Settings.AddScene"));
+	sceneNote->setWordWrap(true);
+	sceneNote->setStyleSheet("color: #b4bbcb;");
+	addScene->setMinimumHeight(36);
+	sceneTop->setSpacing(12);
+	sceneTop->addWidget(sceneNote, 1);
+	sceneTop->addWidget(addScene);
+	std::function<void()> buildScenes = [&] {
+		clear(sceneCards);
+		auto later = [&] {
+			QTimer::singleShot(0, &d, buildScenes);
+		};
+		for (int s = 0; s < moves.size(); s++) {
+			auto *card = frame("card");
+			auto *v = new QVBoxLayout(card);
+			auto *head = new QHBoxLayout;
+			auto *addMove = new QPushButton(T("Settings.AddMove"));
+			const QString scene = moves[s].first;
+			v->setContentsMargins(12, 10, 12, 10);
+			v->setSpacing(6);
+			addMove->setStyleSheet("min-height: 28px; font-size: 12px;");
+			head->setSpacing(10);
+			head->addWidget(label(QString("<b style='font-size:14px'>%1</b>").arg(scene.toHtmlEscaped())));
+			if (scene == programName)
+				head->addWidget(
+					label(QString("<span style='color:#ff9a94; font-size:11px; font-weight:600'>"
+						      "%1</span>")
+						      .arg(T("Settings.OnProgram"))));
+			else if (scene == previewName)
+				head->addWidget(
+					label(QString("<span style='color:#8fe3b1; font-size:11px; font-weight:600'>"
+						      "%1</span>")
+						      .arg(T("Settings.InPreview"))));
+			head->addStretch();
+			head->addWidget(addMove);
+			v->addLayout(head);
+			QObject::connect(addMove, &QPushButton::clicked, &d, [&, s, later] {
+				moves[s].second
+					<< QJsonObject{{"camera", cams.at(0)["name"].toString()}, {"preset", 1}};
+				later();
+			});
+			for (int r = 0; r < moves[s].second.size(); r++) {
+				const QJsonObject m = moves[s].second[r].toObject();
+				auto *line = new QHBoxLayout;
+				auto *camera = new QComboBox, *preset = new QComboBox;
+				auto *arrow = new QLabel;
+				auto *del =
+					iconButton(icons::cross, "flat", T("Settings.RemoveMove"), 28, 12, "#9aa1b2");
+				QJsonObject camCfg;
+				for (const QJsonValue &c : std::as_const(cams)) {
+					camera->addItem(c["name"].toString());
+					if (c["name"] == m["camera"])
+						camCfg = c.toObject();
+				}
+				camera->setCurrentText(m["camera"].toString());
+				for (int n = 1; n <= std::max(presetCount(camCfg), m["preset"].toInt()); n++)
+					preset->addItem(presetLabel(camCfg, n), n);
+				preset->setCurrentIndex(std::max(0, preset->findData(m["preset"].toInt(1))));
+				arrow->setPixmap(svgIcon(icons::arrow, "#9aa1b2", 16).pixmap(16, 16));
+				QObject::connect(camera, &QComboBox::activated, &d, [&, s, r, camera, later] {
+					QJsonObject o = moves[s].second[r].toObject();
+					o["camera"] = camera->currentText();
+					moves[s].second[r] = o;
+					later(); // preset names depend on the camera
+				});
+				QObject::connect(preset, &QComboBox::activated, &d, [&, s, r, preset] {
+					QJsonObject o = moves[s].second[r].toObject();
+					o["preset"] = preset->currentData().toInt();
+					moves[s].second[r] = o;
+				});
+				QObject::connect(del, &QPushButton::clicked, &d, [&, s, r, later] {
+					moves[s].second.removeAt(r);
+					if (moves[s].second.isEmpty())
+						moves.removeAt(s);
+					later();
+				});
+				line->setSpacing(8);
+				line->addWidget(camera, 1);
+				line->addWidget(arrow);
+				line->addWidget(preset, 1);
+				line->addWidget(del);
+				v->addLayout(line);
+			}
+			sceneCards->addWidget(card);
+		}
+		sceneCards->addStretch();
 	};
-	QObject::connect(group, &QButtonGroup::idClicked, pages, &QStackedWidget::setCurrentIndex);
+	QObject::connect(addScene, &QPushButton::clicked, &d, [&] {
+		QMenu menu(&d);
+		for (const QString &s : scenes)
+			if (std::none_of(moves.begin(), moves.end(), [&](const SceneMoves &m) { return m.first == s; }))
+				menu.addAction(s);
+		QAction *picked = cams.isEmpty() || menu.isEmpty() ? nullptr
+								   : menu.exec(addScene->mapToGlobal(QPoint(0, 36)));
+		if (!picked)
+			return;
+		QJsonObject move;
+		move["camera"] = cams.at(0)["name"].toString();
+		move["preset"] = 1;
+		moves.append(SceneMoves(picked->text(), QJsonArray{move}));
+		buildScenes();
+	});
+	QObject::connect(group, &QButtonGroup::idClicked, &d, [&](int id) {
+		if (id == 1)
+			buildCards(); // camera names may have changed on the first tab
+		if (id == 2)
+			buildScenes();
+	});
+	buildScenes();
+	sceneCards->setContentsMargins(0, 0, 6, 0);
+	sceneCards->setSpacing(10);
+	scenePage->setContentsMargins(20, 16, 14, 12);
+	scenePage->setSpacing(10);
+	scenePage->addLayout(sceneTop);
+	scenePage->addWidget(scrolled(sceneCards), 1);
+	scenePage->addWidget(label(
+		QString("<span style='color:#ff5a52'>\u25cf</span>&nbsp; %1").arg(T("Settings.SceneNote")), "muted"));
+	s.addPage("Settings.Scenes", scenePage);
+
+	// ---------- Footer ----------
+	auto *root = new QVBoxLayout(&d);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+	auto *footer = new QHBoxLayout;
+	auto *cancel = new QPushButton(T("Dock.Cancel")), *save = new QPushButton(T("Settings.Save"));
+	cancel->setStyleSheet("min-height: 36px; padding: 0 16px;");
+	save->setProperty("kind", "primary");
+	save->setDefault(true);
+	footer->setContentsMargins(20, 12, 20, 12);
+	footer->setSpacing(8);
+	footer->addStretch();
+	footer->addWidget(cancel);
+	footer->addWidget(save);
+	QObject::connect(cancel, &QPushButton::clicked, &d, &QDialog::reject);
+	QObject::connect(save, &QPushButton::clicked, &d, &QDialog::accept);
+	s.tabs->addStretch();
+	root->addLayout(s.tabs);
+	root->addWidget(line());
+	root->addWidget(s.pages, 1);
+	root->addWidget(line());
+	root->addLayout(footer);
+
+	s.ok = d.exec() == QDialog::Accepted;
+	if (!s.ok)
+		return;
+	QJsonArray sceneOut;
+	for (const auto &m : std::as_const(moves))
+		for (const QJsonValue &v : m.second)
+			sceneOut << QJsonObject{{"scene", m.first}, {"camera", v["camera"]}, {"preset", v["preset"]}};
+	drone->scenePresets = sceneOut;
+}
+
+static void controllerPage(Dialog &s)
+{
+	QDialog &d = s.d;
+	const QJsonArray &cams = s.cams;
+	QStringList &scenes = s.scenes;
+	std::function<void()> &buildCards = s.buildCards;
+
+	// ---------- Controller: axes on the left, button action lists on the right ----------
+	const QJsonObject ctl = drone->controller;
+	const QJsonArray axisCfg = ctl["axes"].toArray();
+	Joystick *joy = drone->joystick;
+	scenes = sceneNames();
+	const QMap<QString, QString> keys = hotkeys();
+	auto *ctlPage = new QHBoxLayout, *devRow = new QHBoxLayout;
+	auto *ctlLeft = new QVBoxLayout, *ctlRight = new QVBoxLayout, *cards = new QVBoxLayout;
+	auto *axisGrid = new QGridLayout;
+	auto *device = new QComboBox;
+	auto *deadzone = new QDoubleSpinBox;
+	auto *pressed = label("", "muted");
+	device->addItem(T("Settings.AnyController"), "");
+	for (const QString &n : joy->devices())
+		device->addItem(n == joy->name() ? T("Settings.Connected").arg(n) : n, n);
+	if (device->findData(ctl["device"].toString()) < 0)
+		device->addItem(ctl["device"].toString(), ctl["device"].toString());
+	device->setCurrentIndex(device->findData(ctl["device"].toString()));
+	deadzone->setRange(0, 0.9);
+	deadzone->setSingleStep(0.05);
+	deadzone->setValue(ctl["deadzone"].toDouble(0.15));
+	devRow->setSpacing(12);
+	devRow->addWidget(field(T("Settings.Controller"), device), 2);
+	devRow->addWidget(field(T("Settings.Deadzone"), deadzone), 1);
+
+	QList<Meter *> meters;
+	QList<QComboBox *> axisFunc;
+	QList<QCheckBox *> axisInvert;
+	axisGrid->setVerticalSpacing(10);
+	axisGrid->setHorizontalSpacing(12);
+	axisGrid->setColumnStretch(1, 1);
+	for (int i = 0; i < std::max({joy->axes(), (int)axisCfg.size(), 6}); i++) {
+		const QJsonObject a = axisCfg[i].toObject();
+		meters << new Meter;
+		axisFunc << combo(axisFuncs, "Axis.", a["func"].toString());
+		axisInvert << new QCheckBox(T("Settings.Invert"));
+		axisInvert[i]->setChecked(a["invert"].toBool());
+		axisGrid->addWidget(label(T("Settings.Axis").arg(i + 1), "muted"), i, 0);
+		axisGrid->addWidget(meters[i], i, 1);
+		axisGrid->addWidget(axisFunc[i], i, 2);
+		axisGrid->addWidget(axisInvert[i], i, 3);
+	}
+	QTimer meterTimer;
+	QObject::connect(&meterTimer, &QTimer::timeout, &d, [&] {
+		for (int i = 0; i < meters.size(); i++) {
+			meters[i]->value = joy->axis(i);
+			meters[i]->update();
+		}
+	});
+	meterTimer.start(33);
+	auto *axisHint = label(T("Settings.AxisHint"), "muted");
+	axisHint->setWordWrap(true);
+	ctlLeft->setContentsMargins(20, 18, 20, 18);
+	ctlLeft->setSpacing(14);
+	ctlLeft->addLayout(devRow);
+	ctlLeft->addWidget(label(T("Settings.Axes"), "caps"));
+	ctlLeft->addLayout(axisGrid);
+	ctlLeft->addStretch();
+	ctlLeft->addWidget(axisHint);
+
+	// Each button owns an ordered list of actions
+	const QJsonArray btnCfg = ctl["buttons"].toArray();
+	QList<QJsonArray> btns;
+	for (int i = 0; i < std::max({joy->buttons(), (int)btnCfg.size(), 12}); i++)
+		btns << actionsOf(btnCfg[i]);
+	QList<QFrame *> cardFrames;
+	int hot = -1;
+	auto fillTarget = [&](QComboBox *target, const QJsonObject &a) {
+		const QString t = a["type"].toString();
+		target->clear();
+		if (t == "preset_recall" || t == "preset_save")
+			for (int n = 1; n <= maxPresets; n++) // applies to whichever camera is selected
+				target->addItem(presetLabel(drone->cam() ? drone->cam()->cfg : QJsonObject(), n), n);
+		else if (t == "camera_select")
+			for (int n = 1; n <= cams.size(); n++)
+				target->addItem(cams.at(n - 1)["name"].toString(), n);
+		else if (t == "scene")
+			for (const QString &s : scenes)
+				target->addItem(T("Settings.SceneTarget").arg(s), s);
+		else if (t == "obs_hotkey")
+			for (auto k = keys.begin(); k != keys.end(); ++k)
+				target->addItem(k.value().isEmpty() ? k.key() : k.value(), k.key());
+		target->setEnabled(target->count());
+		if (!target->count())
+			target->addItem(T("Settings.NoTarget"));
+		const QVariant want = t == "scene" || t == "obs_hotkey" ? QVariant(a["text"].toString())
+									: QVariant(a["num"].toInt(1));
+		target->setCurrentIndex(std::max(0, target->findData(want)));
+	};
+	buildCards = [&] {
+		clear(cards);
+		cardFrames.clear();
+		const int plain = joy->buttons() ? joy->plainButtons() : (int)btns.size();
+		for (int b = 0; b < btns.size(); b++) {
+			auto *card = frame("card");
+			auto *grid = new QGridLayout(card);
+			grid->setContentsMargins(6, 5, 6, 5);
+			grid->setHorizontalSpacing(8);
+			grid->setVerticalSpacing(4);
+			grid->setColumnStretch(1, 1);
+			grid->setColumnStretch(2, 1);
+			if (btns[b].isEmpty())
+				btns[b] << QJsonObject{{"type", "none"}};
+			const int count = (int)btns[b].size();
+			for (int r = 0; r < count; r++) {
+				const QJsonObject a = btns[b][r].toObject();
+				auto *lead = label(r           ? QString::number(r + 1)
+						   : b < plain ? QString::number(b + 1)
+							       : QString::fromUtf8(hatArrows[(b - plain) % 4]),
+						   r ? "muted" : "badge");
+				auto *action = combo(actionIds, "Action.", a["type"].toString());
+				auto *target = new QComboBox;
+				const bool last = r == count - 1;
+				auto *edit = iconButton(last ? icons::plus : icons::cross, last ? "" : "flat",
+							T(last ? "Settings.AddAction" : "Settings.RemoveAction"), 28,
+							12, last ? "#e8eaf0" : "#9aa1b2");
+				lead->setFixedSize(28, 28);
+				lead->setAlignment(Qt::AlignCenter);
+				fillTarget(target, a);
+				auto write = [&, b, r, action, target] {
+					const QVariant v = target->currentData();
+					btns[b][r] = QJsonObject{
+						{"type", action->currentData().toString()},
+						{"num", v.typeId() == QMetaType::Int ? v.toInt() : 1},
+						{"text", v.typeId() == QMetaType::QString ? v.toString() : ""}};
+				};
+				QObject::connect(action, &QComboBox::activated, &d, [&, b, r, action, target, write] {
+					btns[b][r] = QJsonObject{{"type", action->currentData().toString()}};
+					fillTarget(target, btns[b][r].toObject());
+					write();
+				});
+				QObject::connect(target, &QComboBox::activated, &d, write);
+				QObject::connect(edit, &QPushButton::clicked, &d, [&, b, r, last] {
+					if (last)
+						btns[b] << QJsonObject{{"type", "none"}};
+					else
+						btns[b].removeAt(r);
+					QTimer::singleShot(0, &d, buildCards); // rebuild after this click returns
+				});
+				grid->addWidget(lead, r, 0);
+				grid->addWidget(action, r, 1);
+				grid->addWidget(target, r, 2);
+				grid->addWidget(edit, r, 3);
+			}
+			setProp(card, "on", b == hot);
+			cards->addWidget(card);
+			cardFrames << card;
+		}
+		cards->addStretch();
+	};
+	buildCards();
+	joy->onButton = [&](int i) { // highlight the pressed button's card
+		if (i >= cardFrames.size())
+			return;
+		for (int b = 0; b < cardFrames.size(); b++) {
+			setProp(cardFrames[b], "on", b == i);
+			setProp(cardFrames[b]->findChild<QLabel *>(), "on", b == i);
+		}
+		hot = i;
+		pressed->setText(
+			QString("<span style='color:#9db8ff'>%1</span>").arg(T("Settings.Pressed").arg(i + 1)));
+		if (auto *area = cardFrames[i]->parentWidget()->parentWidget()->parentWidget())
+			static_cast<QScrollArea *>(area)->ensureWidgetVisible(cardFrames[i]);
+	};
+	auto *btnHeader = new QHBoxLayout;
+	btnHeader->addWidget(label(T("Settings.Buttons"), "caps"));
+	btnHeader->addStretch();
+	btnHeader->addWidget(pressed);
+	cards->setContentsMargins(0, 0, 6, 0);
+	cards->setSpacing(5);
+	ctlRight->setContentsMargins(16, 16, 10, 16);
+	ctlRight->setSpacing(10);
+	ctlRight->addLayout(btnHeader);
+	ctlRight->addWidget(scrolled(cards), 1);
+	auto *ctlLeftBox = new QWidget;
+	ctlLeftBox->setLayout(ctlLeft);
+	ctlLeftBox->setFixedWidth(400);
+	ctlPage->setContentsMargins(0, 0, 0, 0);
+	ctlPage->setSpacing(0);
+	ctlPage->addWidget(ctlLeftBox);
+	ctlPage->addWidget(line(true));
+	ctlPage->addLayout(ctlRight, 1);
+	s.addPage("Settings.ControllerTab", ctlPage);
+
+	scenesPage(s);
+	joy->onButton = nullptr;
+	if (!s.ok)
+		return;
+	QJsonArray axisOut, btnOut;
+	for (int i = 0; i < axisFunc.size(); i++)
+		axisOut << QJsonObject{{"func", axisFunc[i]->currentData().toString()},
+				       {"invert", axisInvert[i]->isChecked()}};
+	for (const QJsonArray &list : std::as_const(btns)) {
+		QJsonArray kept;
+		for (const QJsonValue &a : list)
+			if (a["type"] != "none")
+				kept << a;
+		btnOut << kept;
+	}
+	drone->controller = {{"device", device->currentData().toString()},
+			     {"deadzone", deadzone->value()},
+			     {"axes", axisOut},
+			     {"buttons", btnOut}};
+}
+
+static void camerasPage(Dialog &s)
+{
+	QDialog &d = s.d;
+	QJsonArray &cams = s.cams;
 
 	// ---------- Cameras: list on the left, inline form on the right ----------
-	QJsonArray cams = drone->cameraConfigs();
+	cams = drone->cameraConfigs();
 	QList<int> status(cams.size(), 0); // 0 unknown, 1 reachable, 2 unreachable
 	int row = cams.isEmpty() ? -1 : std::max(0, drone->current);
 	auto *camPage = new QHBoxLayout;
@@ -414,375 +803,30 @@ void showSettings(QWidget *parent)
 	camPage->addWidget(camSideBox);
 	camPage->addWidget(line(true));
 	camPage->addWidget(formBox, 1);
-	addPage("Settings.Cameras", camPage);
+	s.addPage("Settings.Cameras", camPage);
 	listCams();
 	loadForm();
 	for (int i = 0; i < cams.size(); i++)
 		probe(i, false);
 
-	// ---------- Controller: axes on the left, button action lists on the right ----------
-	const QJsonObject ctl = drone->controller;
-	const QJsonArray axisCfg = ctl["axes"].toArray();
-	Joystick *joy = drone->joystick;
-	const QStringList scenes = sceneNames();
-	const QMap<QString, QString> keys = hotkeys();
-	auto *ctlPage = new QHBoxLayout, *devRow = new QHBoxLayout;
-	auto *ctlLeft = new QVBoxLayout, *ctlRight = new QVBoxLayout, *cards = new QVBoxLayout;
-	auto *axisGrid = new QGridLayout;
-	auto *device = new QComboBox;
-	auto *deadzone = new QDoubleSpinBox;
-	auto *pressed = label("", "muted");
-	device->addItem(T("Settings.AnyController"), "");
-	for (const QString &n : joy->devices())
-		device->addItem(n == joy->name() ? T("Settings.Connected").arg(n) : n, n);
-	if (device->findData(ctl["device"].toString()) < 0)
-		device->addItem(ctl["device"].toString(), ctl["device"].toString());
-	device->setCurrentIndex(device->findData(ctl["device"].toString()));
-	deadzone->setRange(0, 0.9);
-	deadzone->setSingleStep(0.05);
-	deadzone->setValue(ctl["deadzone"].toDouble(0.15));
-	devRow->setSpacing(12);
-	devRow->addWidget(field(T("Settings.Controller"), device), 2);
-	devRow->addWidget(field(T("Settings.Deadzone"), deadzone), 1);
+	controllerPage(s);
+	if (s.ok)
+		drone->setCameras(cams);
+}
 
-	QList<Meter *> meters;
-	QList<QComboBox *> axisFunc;
-	QList<QCheckBox *> axisInvert;
-	axisGrid->setVerticalSpacing(10);
-	axisGrid->setHorizontalSpacing(12);
-	axisGrid->setColumnStretch(1, 1);
-	for (int i = 0; i < std::max({joy->axes(), (int)axisCfg.size(), 6}); i++) {
-		const QJsonObject a = axisCfg[i].toObject();
-		meters << new Meter;
-		axisFunc << combo(axisFuncs, "Axis.", a["func"].toString());
-		axisInvert << new QCheckBox(T("Settings.Invert"));
-		axisInvert[i]->setChecked(a["invert"].toBool());
-		axisGrid->addWidget(label(T("Settings.Axis").arg(i + 1), "muted"), i, 0);
-		axisGrid->addWidget(meters[i], i, 1);
-		axisGrid->addWidget(axisFunc[i], i, 2);
-		axisGrid->addWidget(axisInvert[i], i, 3);
-	}
-	QTimer meterTimer;
-	QObject::connect(&meterTimer, &QTimer::timeout, &d, [&] {
-		for (int i = 0; i < meters.size(); i++) {
-			meters[i]->value = joy->axis(i);
-			meters[i]->update();
-		}
-	});
-	meterTimer.start(33);
-	auto *axisHint = label(T("Settings.AxisHint"), "muted");
-	axisHint->setWordWrap(true);
-	ctlLeft->setContentsMargins(20, 18, 20, 18);
-	ctlLeft->setSpacing(14);
-	ctlLeft->addLayout(devRow);
-	ctlLeft->addWidget(label(T("Settings.Axes"), "caps"));
-	ctlLeft->addLayout(axisGrid);
-	ctlLeft->addStretch();
-	ctlLeft->addWidget(axisHint);
-
-	// Each button owns an ordered list of actions
-	const QJsonArray btnCfg = ctl["buttons"].toArray();
-	QList<QJsonArray> btns;
-	for (int i = 0; i < std::max({joy->buttons(), (int)btnCfg.size(), 12}); i++)
-		btns << actionsOf(btnCfg[i]);
-	QList<QFrame *> cardFrames;
-	int hot = -1;
-	auto fillTarget = [&](QComboBox *target, const QJsonObject &a) {
-		const QString t = a["type"].toString();
-		target->clear();
-		if (t == "preset_recall" || t == "preset_save")
-			for (int n = 1; n <= maxPresets; n++) // applies to whichever camera is selected
-				target->addItem(presetLabel(drone->cam() ? drone->cam()->cfg : QJsonObject(), n), n);
-		else if (t == "camera_select")
-			for (int n = 1; n <= cams.size(); n++)
-				target->addItem(cams.at(n - 1)["name"].toString(), n);
-		else if (t == "scene")
-			for (const QString &s : scenes)
-				target->addItem(T("Settings.SceneTarget").arg(s), s);
-		else if (t == "obs_hotkey")
-			for (auto k = keys.begin(); k != keys.end(); ++k)
-				target->addItem(k.value().isEmpty() ? k.key() : k.value(), k.key());
-		target->setEnabled(target->count());
-		if (!target->count())
-			target->addItem(T("Settings.NoTarget"));
-		const QVariant want = t == "scene" || t == "obs_hotkey" ? QVariant(a["text"].toString())
-									: QVariant(a["num"].toInt(1));
-		target->setCurrentIndex(std::max(0, target->findData(want)));
-	};
-	std::function<void()> buildCards = [&] {
-		clear(cards);
-		cardFrames.clear();
-		const int plain = joy->buttons() ? joy->plainButtons() : (int)btns.size();
-		for (int b = 0; b < btns.size(); b++) {
-			auto *card = frame("card");
-			auto *grid = new QGridLayout(card);
-			grid->setContentsMargins(6, 5, 6, 5);
-			grid->setHorizontalSpacing(8);
-			grid->setVerticalSpacing(4);
-			grid->setColumnStretch(1, 1);
-			grid->setColumnStretch(2, 1);
-			if (btns[b].isEmpty())
-				btns[b] << QJsonObject{{"type", "none"}};
-			const int count = (int)btns[b].size();
-			for (int r = 0; r < count; r++) {
-				const QJsonObject a = btns[b][r].toObject();
-				auto *lead = label(r           ? QString::number(r + 1)
-						   : b < plain ? QString::number(b + 1)
-							       : QString::fromUtf8(hatArrows[(b - plain) % 4]),
-						   r ? "muted" : "badge");
-				auto *action = combo(actionIds, "Action.", a["type"].toString());
-				auto *target = new QComboBox;
-				const bool last = r == count - 1;
-				auto *edit = iconButton(last ? icons::plus : icons::cross, last ? "" : "flat",
-							T(last ? "Settings.AddAction" : "Settings.RemoveAction"), 28,
-							12, last ? "#e8eaf0" : "#9aa1b2");
-				lead->setFixedSize(28, 28);
-				lead->setAlignment(Qt::AlignCenter);
-				fillTarget(target, a);
-				auto write = [&, b, r, action, target] {
-					const QVariant v = target->currentData();
-					btns[b][r] = QJsonObject{
-						{"type", action->currentData().toString()},
-						{"num", v.typeId() == QMetaType::Int ? v.toInt() : 1},
-						{"text", v.typeId() == QMetaType::QString ? v.toString() : ""}};
-				};
-				QObject::connect(action, &QComboBox::activated, &d, [&, b, r, action, target, write] {
-					btns[b][r] = QJsonObject{{"type", action->currentData().toString()}};
-					fillTarget(target, btns[b][r].toObject());
-					write();
-				});
-				QObject::connect(target, &QComboBox::activated, &d, write);
-				QObject::connect(edit, &QPushButton::clicked, &d, [&, b, r, last] {
-					if (last)
-						btns[b] << QJsonObject{{"type", "none"}};
-					else
-						btns[b].removeAt(r);
-					QTimer::singleShot(0, &d, buildCards); // rebuild after this click returns
-				});
-				grid->addWidget(lead, r, 0);
-				grid->addWidget(action, r, 1);
-				grid->addWidget(target, r, 2);
-				grid->addWidget(edit, r, 3);
-			}
-			setProp(card, "on", b == hot);
-			cards->addWidget(card);
-			cardFrames << card;
-		}
-		cards->addStretch();
-	};
-	buildCards();
-	joy->onButton = [&](int i) { // highlight the pressed button's card
-		if (i >= cardFrames.size())
-			return;
-		for (int b = 0; b < cardFrames.size(); b++) {
-			setProp(cardFrames[b], "on", b == i);
-			setProp(cardFrames[b]->findChild<QLabel *>(), "on", b == i);
-		}
-		hot = i;
-		pressed->setText(
-			QString("<span style='color:#9db8ff'>%1</span>").arg(T("Settings.Pressed").arg(i + 1)));
-		if (auto *area = cardFrames[i]->parentWidget()->parentWidget()->parentWidget())
-			static_cast<QScrollArea *>(area)->ensureWidgetVisible(cardFrames[i]);
-	};
-	auto *btnHeader = new QHBoxLayout;
-	btnHeader->addWidget(label(T("Settings.Buttons"), "caps"));
-	btnHeader->addStretch();
-	btnHeader->addWidget(pressed);
-	cards->setContentsMargins(0, 0, 6, 0);
-	cards->setSpacing(5);
-	ctlRight->setContentsMargins(16, 16, 10, 16);
-	ctlRight->setSpacing(10);
-	ctlRight->addLayout(btnHeader);
-	ctlRight->addWidget(scrolled(cards), 1);
-	auto *ctlLeftBox = new QWidget;
-	ctlLeftBox->setLayout(ctlLeft);
-	ctlLeftBox->setFixedWidth(400);
-	ctlPage->setContentsMargins(0, 0, 0, 0);
-	ctlPage->setSpacing(0);
-	ctlPage->addWidget(ctlLeftBox);
-	ctlPage->addWidget(line(true));
-	ctlPage->addLayout(ctlRight, 1);
-	addPage("Settings.ControllerTab", ctlPage);
-
-	// ---------- Scene presets: one card per scene, one row per camera move ----------
-	QList<SceneMoves> moves;
-	for (const QJsonValue &v : std::as_const(drone->scenePresets)) {
-		auto it = std::find_if(moves.begin(), moves.end(),
-				       [&](const SceneMoves &m) { return m.first == v["scene"].toString(); });
-		if (it == moves.end())
-			it = moves.insert(moves.end(), SceneMoves(v["scene"].toString(), QJsonArray()));
-		it->second << v;
-	}
-	OBSSourceAutoRelease program = obs_frontend_get_current_scene();
-	OBSSourceAutoRelease preview = obs_frontend_get_current_preview_scene();
-	const QString programName = program ? obs_source_get_name(program) : "";
-	const QString previewName = preview ? obs_source_get_name(preview) : "";
-	auto *scenePage = new QVBoxLayout, *sceneCards = new QVBoxLayout;
-	auto *sceneTop = new QHBoxLayout;
-	auto *sceneNote = new QLabel(T("Settings.SceneHint"));
-	auto *addScene = new QPushButton(T("Settings.AddScene"));
-	sceneNote->setWordWrap(true);
-	sceneNote->setStyleSheet("color: #b4bbcb;");
-	addScene->setMinimumHeight(36);
-	sceneTop->setSpacing(12);
-	sceneTop->addWidget(sceneNote, 1);
-	sceneTop->addWidget(addScene);
-	std::function<void()> buildScenes = [&] {
-		clear(sceneCards);
-		auto later = [&] {
-			QTimer::singleShot(0, &d, buildScenes);
-		};
-		for (int s = 0; s < moves.size(); s++) {
-			auto *card = frame("card");
-			auto *v = new QVBoxLayout(card);
-			auto *head = new QHBoxLayout;
-			auto *addMove = new QPushButton(T("Settings.AddMove"));
-			const QString scene = moves[s].first;
-			v->setContentsMargins(12, 10, 12, 10);
-			v->setSpacing(6);
-			addMove->setStyleSheet("min-height: 28px; font-size: 12px;");
-			head->setSpacing(10);
-			head->addWidget(label(QString("<b style='font-size:14px'>%1</b>").arg(scene.toHtmlEscaped())));
-			if (scene == programName)
-				head->addWidget(
-					label(QString("<span style='color:#ff9a94; font-size:11px; font-weight:600'>"
-						      "%1</span>")
-						      .arg(T("Settings.OnProgram"))));
-			else if (scene == previewName)
-				head->addWidget(
-					label(QString("<span style='color:#8fe3b1; font-size:11px; font-weight:600'>"
-						      "%1</span>")
-						      .arg(T("Settings.InPreview"))));
-			head->addStretch();
-			head->addWidget(addMove);
-			v->addLayout(head);
-			QObject::connect(addMove, &QPushButton::clicked, &d, [&, s, later] {
-				moves[s].second
-					<< QJsonObject{{"camera", cams.at(0)["name"].toString()}, {"preset", 1}};
-				later();
-			});
-			for (int r = 0; r < moves[s].second.size(); r++) {
-				const QJsonObject m = moves[s].second[r].toObject();
-				auto *line = new QHBoxLayout;
-				auto *camera = new QComboBox, *preset = new QComboBox;
-				auto *arrow = new QLabel;
-				auto *del =
-					iconButton(icons::cross, "flat", T("Settings.RemoveMove"), 28, 12, "#9aa1b2");
-				QJsonObject camCfg;
-				for (const QJsonValue &c : std::as_const(cams)) {
-					camera->addItem(c["name"].toString());
-					if (c["name"] == m["camera"])
-						camCfg = c.toObject();
-				}
-				camera->setCurrentText(m["camera"].toString());
-				for (int n = 1; n <= std::max(presetCount(camCfg), m["preset"].toInt()); n++)
-					preset->addItem(presetLabel(camCfg, n), n);
-				preset->setCurrentIndex(std::max(0, preset->findData(m["preset"].toInt(1))));
-				arrow->setPixmap(svgIcon(icons::arrow, "#9aa1b2", 16).pixmap(16, 16));
-				QObject::connect(camera, &QComboBox::activated, &d, [&, s, r, camera, later] {
-					QJsonObject o = moves[s].second[r].toObject();
-					o["camera"] = camera->currentText();
-					moves[s].second[r] = o;
-					later(); // preset names depend on the camera
-				});
-				QObject::connect(preset, &QComboBox::activated, &d, [&, s, r, preset] {
-					QJsonObject o = moves[s].second[r].toObject();
-					o["preset"] = preset->currentData().toInt();
-					moves[s].second[r] = o;
-				});
-				QObject::connect(del, &QPushButton::clicked, &d, [&, s, r, later] {
-					moves[s].second.removeAt(r);
-					if (moves[s].second.isEmpty())
-						moves.removeAt(s);
-					later();
-				});
-				line->setSpacing(8);
-				line->addWidget(camera, 1);
-				line->addWidget(arrow);
-				line->addWidget(preset, 1);
-				line->addWidget(del);
-				v->addLayout(line);
-			}
-			sceneCards->addWidget(card);
-		}
-		sceneCards->addStretch();
-	};
-	QObject::connect(addScene, &QPushButton::clicked, &d, [&] {
-		QMenu menu(&d);
-		for (const QString &s : scenes)
-			if (std::none_of(moves.begin(), moves.end(), [&](const SceneMoves &m) { return m.first == s; }))
-				menu.addAction(s);
-		QAction *picked = cams.isEmpty() || menu.isEmpty() ? nullptr
-								   : menu.exec(addScene->mapToGlobal(QPoint(0, 36)));
-		if (!picked)
-			return;
-		QJsonObject move;
-		move["camera"] = cams.at(0)["name"].toString();
-		move["preset"] = 1;
-		moves.append(SceneMoves(picked->text(), QJsonArray{move}));
-		buildScenes();
-	});
-	QObject::connect(group, &QButtonGroup::idClicked, &d, [&](int id) {
-		if (id == 1)
-			buildCards(); // camera names may have changed on the first tab
-		if (id == 2)
-			buildScenes();
-	});
-	buildScenes();
-	sceneCards->setContentsMargins(0, 0, 6, 0);
-	sceneCards->setSpacing(10);
-	scenePage->setContentsMargins(20, 16, 14, 12);
-	scenePage->setSpacing(10);
-	scenePage->addLayout(sceneTop);
-	scenePage->addWidget(scrolled(sceneCards), 1);
-	scenePage->addWidget(label(
-		QString("<span style='color:#ff5a52'>\u25cf</span>&nbsp; %1").arg(T("Settings.SceneNote")), "muted"));
-	addPage("Settings.Scenes", scenePage);
-
-	// ---------- Footer ----------
-	auto *footer = new QHBoxLayout;
-	auto *cancel = new QPushButton(T("Dock.Cancel")), *save = new QPushButton(T("Settings.Save"));
-	cancel->setStyleSheet("min-height: 36px; padding: 0 16px;");
-	save->setProperty("kind", "primary");
-	save->setDefault(true);
-	footer->setContentsMargins(20, 12, 20, 12);
-	footer->setSpacing(8);
-	footer->addStretch();
-	footer->addWidget(cancel);
-	footer->addWidget(save);
-	QObject::connect(cancel, &QPushButton::clicked, &d, &QDialog::reject);
-	QObject::connect(save, &QPushButton::clicked, &d, &QDialog::accept);
-	tabs->addStretch();
-	root->addLayout(tabs);
-	root->addWidget(line());
-	root->addWidget(pages, 1);
-	root->addWidget(line());
-	root->addLayout(footer);
-
-	const bool ok = d.exec() == QDialog::Accepted;
-	joy->onButton = nullptr;
-	if (!ok)
-		return;
-
-	QJsonArray axisOut, btnOut, sceneOut;
-	for (int i = 0; i < axisFunc.size(); i++)
-		axisOut << QJsonObject{{"func", axisFunc[i]->currentData().toString()},
-				       {"invert", axisInvert[i]->isChecked()}};
-	for (const QJsonArray &list : std::as_const(btns)) {
-		QJsonArray kept;
-		for (const QJsonValue &a : list)
-			if (a["type"] != "none")
-				kept << a;
-		btnOut << kept;
-	}
-	for (const auto &m : std::as_const(moves))
-		for (const QJsonValue &v : m.second)
-			sceneOut << QJsonObject{{"scene", m.first}, {"camera", v["camera"]}, {"preset", v["preset"]}};
-	drone->controller = {{"device", device->currentData().toString()},
-			     {"deadzone", deadzone->value()},
-			     {"axes", axisOut},
-			     {"buttons", btnOut}};
-	drone->scenePresets = sceneOut;
-	drone->setCameras(cams);
-	drone->save();
+void showSettings(QWidget *parent)
+{
+	Dialog s(parent);
+	s.d.setObjectName("droneRoot");
+	s.d.setStyleSheet(styleSheet());
+	s.d.setWindowTitle(T("Settings.Title"));
+	s.d.resize(840, 620);
+	s.tabs->setContentsMargins(20, 14, 20, 0);
+	s.tabs->setSpacing(4);
+	s.tabs->addWidget(label(T("Settings.Title"), "title"));
+	s.tabs->addSpacing(20);
+	QObject::connect(s.group, &QButtonGroup::idClicked, s.pages, &QStackedWidget::setCurrentIndex);
+	camerasPage(s);
+	if (s.ok)
+		drone->save();
 }
