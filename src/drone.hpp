@@ -129,6 +129,13 @@ extern Drone *drone;
 QWidget *createDock(QWidget *parent);
 QIcon svgIcon(const QString &path, const QString &color, int size = 18, double stroke = 2);
 QString styleSheet();
+
+const int maxPresets = 30;
+// Presets shown for a camera in the dock and offered in settings
+inline int presetCount(const QJsonObject &cfg)
+{
+	return qBound(1, cfg["presetCount"].toInt(9), maxPresets);
+}
 // A button's actions: a list, or a single object in configs written before multi-action support
 inline QJsonArray actionsOf(const QJsonValue &v)
 {

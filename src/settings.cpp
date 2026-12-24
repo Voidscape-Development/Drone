@@ -208,7 +208,7 @@ void showSettings(QWidget *parent)
 	auto *pass = new QLineEdit;
 	auto *type = combo(cameraTypes, "Type.", "");
 	auto *baud = new QComboBox, *source = new QComboBox;
-	auto *port = new QSpinBox, *address = new QSpinBox;
+	auto *port = new QSpinBox, *address = new QSpinBox, *presetN = new QSpinBox;
 	auto *test = new QPushButton(T("Settings.Test")), *remove = new QPushButton(T("Settings.RemoveCamera"));
 	auto *result = new QLabel;
 	auto *lockLive = new Toggle(T("Settings.LockLive"), T("Settings.LockLiveSub"));
@@ -220,6 +220,7 @@ void showSettings(QWidget *parent)
 	pass->setEchoMode(QLineEdit::Password);
 	port->setRange(1, 65535);
 	address->setRange(1, 7);
+	presetN->setRange(1, maxPresets);
 	baud->addItems({"9600", "19200", "38400", "115200"});
 	source->addItem(T("Settings.NoSource"), "");
 	for (const QString &s : sourceNames())
@@ -249,7 +250,11 @@ void showSettings(QWidget *parent)
 	form->addWidget(authRow);
 	form->addWidget(result);
 	form->addWidget(line());
-	form->addWidget(field(T("Camera.Source"), source));
+	auto *row4 = new QHBoxLayout;
+	row4->setSpacing(12);
+	row4->addWidget(field(T("Camera.Source"), source), 3);
+	row4->addWidget(field(T("Camera.Presets"), presetN), 1);
+	form->addLayout(row4);
 	form->addWidget(lockLive);
 	form->addWidget(follow);
 	form->addStretch();
@@ -306,6 +311,7 @@ void showSettings(QWidget *parent)
 		serial->setText(c["serial"].toString());
 		baud->setCurrentText(QString::number(c["baud"].toInt(9600)));
 		address->setValue(c["address"].toInt(1));
+		presetN->setValue(presetCount(c));
 		user->setText(c["user"].toString());
 		pass->setText(c["pass"].toString());
 		source->setCurrentIndex(std::max(0, source->findData(c["source"].toString())));
@@ -332,6 +338,7 @@ void showSettings(QWidget *parent)
 			     {"serial", serial->text().trimmed()},
 			     {"baud", baud->currentText().toInt()},
 			     {"address", address->value()},
+			     {"presetCount", presetN->value()},
 			     {"user", user->text()},
 			     {"pass", pass->text()},
 			     {"source", source->currentData().toString()},
@@ -346,7 +353,7 @@ void showSettings(QWidget *parent)
 		QObject::connect(e, &QLineEdit::textEdited, &d, storeForm);
 	for (QComboBox *c : {baud, source})
 		QObject::connect(c, &QComboBox::activated, &d, storeForm);
-	for (QSpinBox *s : {port, address})
+	for (QSpinBox *s : {port, address, presetN})
 		QObject::connect(s, &QSpinBox::valueChanged, &d, storeForm);
 	for (QCheckBox *c : {(QCheckBox *)lockLive, (QCheckBox *)follow})
 		QObject::connect(c, &QCheckBox::clicked, &d, storeForm);
@@ -485,7 +492,7 @@ void showSettings(QWidget *parent)
 		const QString t = a["type"].toString();
 		target->clear();
 		if (t == "preset_recall" || t == "preset_save")
-			for (int n = 1; n <= 9; n++)
+			for (int n = 1; n <= maxPresets; n++) // applies to whichever camera is selected
 				target->addItem(presetLabel(drone->cam() ? drone->cam()->cfg : QJsonObject(), n), n);
 		else if (t == "camera_select")
 			for (int n = 1; n <= cams.size(); n++)
@@ -670,7 +677,7 @@ void showSettings(QWidget *parent)
 						camCfg = c.toObject();
 				}
 				camera->setCurrentText(m["camera"].toString());
-				for (int n = 1; n <= 9; n++)
+				for (int n = 1; n <= std::max(presetCount(camCfg), m["preset"].toInt()); n++)
 					preset->addItem(presetLabel(camCfg, n), n);
 				preset->setCurrentIndex(std::max(0, preset->findData(m["preset"].toInt(1))));
 				arrow->setPixmap(svgIcon(icons::arrow, "#9aa1b2", 16).pixmap(16, 16));

@@ -24,8 +24,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QSlider>
 #include <QSvgRenderer>
 
-static const int presetCount = 9;
-
 QIcon svgIcon(const QString &path, const QString &color, int size, double stroke)
 {
 	QSvgRenderer svg(QString("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%1' "
@@ -265,7 +263,7 @@ QWidget *createDock(QWidget *parent)
 		c->cfg["presets"] = names;
 		drone->save();
 	};
-	for (int i = 0; i < presetCount; i++) {
+	for (int i = 0; i < maxPresets; i++) {
 		auto *b = richButton(48);
 		b->setContextMenuPolicy(Qt::CustomContextMenu);
 		QObject::connect(b, &QPushButton::clicked, drone, [=] {
@@ -355,7 +353,8 @@ QWidget *createDock(QWidget *parent)
 		store->setText(T(saving ? "Dock.Cancel" : "Dock.SavePreset"));
 		setProp(store, "kind", saving ? "warn" : "");
 		hint->setText(T(saving ? "Dock.SaveHint" : "Dock.PresetHint"));
-		for (int i = 0; i < presetCount; i++) {
+		for (int i = 0; i < maxPresets; i++) {
+			presetButtons[i]->setVisible(i < (c ? presetCount(c->cfg) : 9));
 			const QString name = c ? c->cfg.value("presets")[i].toString() : "";
 			const bool on = c && c->lastPreset == i + 1;
 			setRich(presetButtons[i],

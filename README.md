@@ -5,7 +5,7 @@ PTZ camera control for OBS Studio: a dock, hotkeys and joystick/gamepad support 
 ## Features
 
 * **PTZ dock** (Docks → Drone PTZ): camera tiles with LIVE / PREVIEW / IDLE tally, 8-way pan/tilt pad with home, zoom and focus rockers, autofocus toggle, one-push focus, pan/tilt and zoom/focus speed sliders, and controller status.
-* **Presets**: 9 per camera in the dock. Click to recall, press *Save position* then pick a slot to store, right-click to rename. The last recalled preset stays highlighted until the camera is moved.
+* **Presets**: 9 per camera in the dock by default, adjustable per camera from 1 to 30. Click to recall, press *Save position* then pick a slot to store, right-click to rename. The last recalled preset stays highlighted until the camera is moved.
 * **Protocols**: VISCA over IP (Sony UDP framing), raw VISCA over UDP (PTZOptics style), VISCA over TCP, VISCA serial (RS-232/422) and ONVIF.
 * **Controller / joystick**: any device SDL3 recognises. Map axes to pan, tilt, zoom or focus (with invert and deadzone) and map buttons and hat directions to actions. A button can run several actions in order (for example select a camera, recall a preset, then switch scene).
 * **Button actions**: recall/save preset, next/previous/specific camera, pan/tilt/zoom/focus, autofocus toggle, one-push AF, speed up/down, home, switch scene, transition preview to program, trigger any OBS hotkey.
