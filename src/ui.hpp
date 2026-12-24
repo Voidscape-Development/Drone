@@ -88,23 +88,53 @@ inline QPushButton *iconButton(const char *icon, const char *kind, const QString
 	return b;
 }
 
-// Tile button whose content is a rich-text label
-inline QPushButton *richButton(int height, const QString &html = {})
+// Tile button built from rows of child labels. Each label is centred on its own metrics, which
+// mixed-size rich text is not.
+inline QPushButton *tileButton(int height)
 {
 	auto *b = new QPushButton;
-	auto *l = new QLabel(html, b);
-	auto *lay = new QHBoxLayout(b);
+	auto *lay = new QVBoxLayout(b);
 	b->setProperty("kind", "tile");
-	// Sizes go through the style sheet: re-polishing would reset setFixedHeight()
-	b->setStyleSheet(QString("min-height: %1px; max-height: %1px;").arg(height));
-	l->setTextFormat(Qt::RichText);
-	l->setAttribute(Qt::WA_TransparentForMouseEvents);
-	lay->setContentsMargins(10, 4, 10, 4);
-	lay->addWidget(l);
+	// Sizes go through the style sheet: re-polishing would reset setFixedHeight().
+	// The selector keeps the rule off the child labels.
+	b->setStyleSheet(QString("QPushButton { min-height: %1px; max-height: %1px; }").arg(height));
+	lay->setContentsMargins(10, 0, 10, 0);
+	lay->setSpacing(2);
+	lay->addStretch();
+	lay->addStretch();
 	return b;
 }
 
-inline void setRich(QPushButton *b, const QString &html)
+inline QHBoxLayout *tileRow(QPushButton *b)
 {
-	b->findChild<QLabel *>()->setText(html);
+	auto *row = new QHBoxLayout;
+	auto *lay = static_cast<QVBoxLayout *>(b->layout());
+	row->setSpacing(7);
+	lay->insertLayout(lay->count() - 1, row);
+	return row;
+}
+
+// fill: take the remaining width and clip instead of widening the tile
+inline QLabel *part(QHBoxLayout *row, const QString &text, const QString &style, bool fill = false)
+{
+	auto *l = new QLabel(text);
+	l->setTextFormat(Qt::PlainText);
+	l->setStyleSheet(style);
+	l->setAttribute(Qt::WA_TransparentForMouseEvents);
+	if (fill)
+		l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	row->addWidget(l, fill, fill ? Qt::Alignment() : Qt::AlignVCenter);
+	return l;
+}
+
+inline QString dotStyle(const QString &color)
+{
+	return QString("background: %1; border-radius: 4px;").arg(color);
+}
+
+inline QLabel *dot(QHBoxLayout *row, const QString &color)
+{
+	auto *l = part(row, "", dotStyle(color));
+	l->setFixedSize(8, 8);
+	return l;
 }

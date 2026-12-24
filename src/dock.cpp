@@ -92,7 +92,7 @@ QString styleSheet()
 #droneRoot QFrame[kind="lock"] QLabel { color: #ffd9d6; }
 #droneRoot QFrame[kind="line"] { background: #2e323d; }
 #droneRoot QLineEdit, #droneRoot QComboBox, #droneRoot QSpinBox, #droneRoot QDoubleSpinBox { background: #262932;
-	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; min-height: 30px; }
+	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; margin: 0; min-height: 30px; }
 #droneRoot QComboBox:disabled { color: #9aa1b2; }
 #droneRoot QComboBox::drop-down { border: none; width: 22px; }
 #droneRoot QSlider::groove:horizontal { height: 6px; background: #2e323d; border-radius: 3px; }
@@ -208,13 +208,16 @@ QWidget *createDock(QWidget *parent)
 
 	// Focus buttons
 	auto *focusRow = new QHBoxLayout;
-	auto *af = richButton(44), *onePush = new QPushButton(T("Dock.OnePush"));
+	auto *af = tileButton(44), *onePush = new QPushButton(T("Dock.OnePush"));
 	for (QPushButton *b : {af, onePush}) {
 		b->setProperty("kind", "toggle");
-		b->setStyleSheet("min-height: 44px; max-height: 44px;");
+		b->setStyleSheet("QPushButton { min-height: 44px; max-height: 44px; }");
 		focusRow->addWidget(b, 1);
 	}
-	af->findChild<QLabel *>()->setAlignment(Qt::AlignCenter);
+	auto *afRow = tileRow(af);
+	afRow->addStretch();
+	auto *afDot = dot(afRow, ""), *afText = part(afRow, "", "font-weight: 600;");
+	afRow->addStretch();
 	focusRow->setSpacing(8);
 	root->addLayout(focusRow);
 
@@ -255,6 +258,7 @@ QWidget *createDock(QWidget *parent)
 	presetHeader->addWidget(store);
 	presets->setSpacing(8);
 	QList<QPushButton *> presetButtons;
+	QList<QLabel *> presetNum, presetName;
 	auto setName = [](Camera *c, int i, const QString &name) {
 		QJsonArray names = c->cfg["presets"].toArray();
 		while (names.size() <= i)
@@ -264,7 +268,10 @@ QWidget *createDock(QWidget *parent)
 		drone->save();
 	};
 	for (int i = 0; i < maxPresets; i++) {
-		auto *b = richButton(48);
+		auto *b = tileButton(48);
+		auto *row = tileRow(b);
+		presetNum << part(row, QString::number(i + 1), "");
+		presetName << part(row, "", "", true);
 		b->setContextMenuPolicy(Qt::CustomContextMenu);
 		QObject::connect(b, &QPushButton::clicked, drone, [=] {
 			Camera *c = drone->cam();
@@ -321,12 +328,12 @@ QWidget *createDock(QWidget *parent)
 						      {"#ff5a52", "#ff9a94"}};
 		for (int i = 0; i < drone->cameras.size(); i++) {
 			const int t = drone->tally(drone->cameras[i]);
-			auto *tile = richButton(
-				56,
-				QString("<span style='font-size:11px; font-weight:600; color:%2'><span style='color:%1'>"
-					"\u25cf</span>&nbsp; %3</span><br><b>%4</b>")
-					.arg(tallyColor[t][0], tallyColor[t][1], T(QString("Dock.Tally%1").arg(t)),
-					     drone->cameras[i]->name().toHtmlEscaped()));
+			auto *tile = tileButton(56);
+			auto *top = tileRow(tile);
+			dot(top, tallyColor[t][0]);
+			part(top, T(QString("Dock.Tally%1").arg(t)),
+			     QString("font-size: 11px; font-weight: 600; color: %1;").arg(tallyColor[t][1]), true);
+			part(tileRow(tile), drone->cameras[i]->name(), "font-weight: 700;", true);
 			setProp(tile, "on", i == drone->current);
 			QObject::connect(tile, &QPushButton::clicked, drone, [i] { drone->select(i); });
 			tiles->addWidget(tile, i / 3, i % 3);
@@ -343,9 +350,8 @@ QWidget *createDock(QWidget *parent)
 		motion->setEnabled(c && !locked);
 		fade->setOpacity(c && !locked ? 1 : 0.4);
 
-		setRich(af,
-			QString("<span style='color:%1'>\u25cf</span>&nbsp; <b>%2</b>")
-				.arg(c && c->af ? "#5b8cff" : "#6b7283", T(c && c->af ? "Dock.AfOn" : "Dock.AfOff")));
+		afDot->setStyleSheet(dotStyle(c && c->af ? "#5b8cff" : "#6b7283"));
+		afText->setText(T(c && c->af ? "Dock.AfOn" : "Dock.AfOff"));
 		setProp(af, "on", c && c->af);
 		speed->setValue(qRound(drone->speed * 100));
 		zoomSpeed->setValue(qRound(drone->zoomSpeed * 100));
@@ -357,13 +363,10 @@ QWidget *createDock(QWidget *parent)
 			presetButtons[i]->setVisible(i < (c ? presetCount(c->cfg) : 9));
 			const QString name = c ? c->cfg.value("presets")[i].toString() : "";
 			const bool on = c && c->lastPreset == i + 1;
-			setRich(presetButtons[i],
-				QString("<span style='font-size:11px; font-weight:700; color:%1'>%2</span>&nbsp;&nbsp;"
-					"<span style='color:%3'>%4</span>")
-					.arg(on ? "#9db8ff" : "#9aa1b2")
-					.arg(i + 1)
-					.arg(name.isEmpty() ? "#9aa1b2" : "#e8eaf0",
-					     name.isEmpty() ? T("Dock.Empty") : name.toHtmlEscaped()));
+			presetNum[i]->setStyleSheet(QString("font-size: 11px; font-weight: 700; color: %1;")
+							    .arg(on ? "#9db8ff" : "#9aa1b2"));
+			presetName[i]->setStyleSheet(name.isEmpty() ? "color: #9aa1b2;" : "");
+			presetName[i]->setText(name.isEmpty() ? T("Dock.Empty") : name);
 			setProp(presetButtons[i], "on", on);
 			setProp(presetButtons[i], "save", saving && !on);
 			presetButtons[i]->setEnabled(c);

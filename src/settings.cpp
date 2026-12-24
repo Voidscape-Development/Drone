@@ -133,6 +133,7 @@ static QWidget *field(const QString &text, QWidget *w)
 	v->setSpacing(6);
 	v->addWidget(label(text, "muted"));
 	v->addWidget(w);
+	w->setFixedHeight(34); // line edits, combos and spin boxes otherwise differ by a few pixels
 	return box;
 }
 
@@ -276,15 +277,16 @@ void showSettings(QWidget *parent)
 			static const char *dots[] = {"#6b7283", "#5fd38d", "#e0a050"};
 			const QJsonObject c = cams[i].toObject();
 			const bool isSerial = c["type"] == "visca-serial";
-			auto *b = richButton(
-				52,
-				QString("<span style='color:%1'>\u25cf</span>&nbsp; <b>%2</b><br>"
-					"<span style='color:#9aa1b2; font-size:12px'>&nbsp; &nbsp; %3 \u00b7 %4</span>")
-					.arg(dots[status[i]], c["name"].toString().toHtmlEscaped(),
-					     T("TypeShort." + c["type"].toString()),
-					     status[i] == 2
-						     ? T("Settings.Unreachable")
-						     : (isSerial ? c["serial"] : c["host"]).toString().toHtmlEscaped()));
+			auto *b = tileButton(52);
+			auto *top = tileRow(b), *sub = tileRow(b);
+			dot(top, dots[status[i]]);
+			part(top, c["name"].toString(), "font-weight: 700;", true);
+			dot(sub, "transparent");
+			part(sub,
+			     T("TypeShort." + c["type"].toString()) + " \u00b7 " +
+				     (status[i] == 2 ? T("Settings.Unreachable")
+						     : (isSerial ? c["serial"] : c["host"]).toString()),
+			     "color: #9aa1b2; font-size: 12px;", true);
 			b->setProperty("kind", "flat");
 			setProp(b, "on", i == row);
 			QObject::connect(b, &QPushButton::clicked, &d, [&, i] {
