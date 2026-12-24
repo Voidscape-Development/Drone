@@ -23,8 +23,8 @@ if(ENABLE_FRONTEND_API)
 endif()
 
 if(ENABLE_QT)
-  find_package(Qt6 COMPONENTS Widgets Core Network)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Network)
+  find_package(Qt6 COMPONENTS Widgets Core Network Svg)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Network Qt6::Svg)
   target_compile_options(
     ${CMAKE_PROJECT_NAME}
     PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
@@ -70,7 +70,15 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3-static)
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/drone.cpp src/drone.hpp src/dock.cpp src/settings.cpp src/joystick.cpp src/visca.cpp src/onvif.cpp
+  PRIVATE
+    src/drone.cpp
+    src/drone.hpp
+    src/ui.hpp
+    src/dock.cpp
+    src/settings.cpp
+    src/joystick.cpp
+    src/visca.cpp
+    src/onvif.cpp
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

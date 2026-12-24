@@ -53,6 +53,16 @@ QStringList Joystick::devices()
 	return names;
 }
 
+QString Joystick::name()
+{
+	return joy ? SDL_GetJoystickName(joy) : QString();
+}
+
+double Joystick::axis(int i)
+{
+	return joy && i < axes() ? SDL_GetJoystickAxis(joy, i) / 32767.0 : 0;
+}
+
 int Joystick::axes()
 {
 	return joy ? SDL_GetNumJoystickAxes(joy) : 0;
@@ -75,6 +85,7 @@ void Joystick::poll()
 	if (joy && (!SDL_JoystickConnected(joy) || (!want.isEmpty() && want != SDL_GetJoystickName(joy)))) {
 		SDL_CloseJoystick(joy);
 		joy = nullptr;
+		emit drone->changed();
 		drone->move(0, 0);
 		drone->zoom(0);
 		drone->focus(0);
@@ -89,6 +100,7 @@ void Joystick::poll()
 		down.clear();
 		if (!joy)
 			return;
+		emit drone->changed();
 	}
 
 	// Axes: deadzone, then a squared curve for finer control around the centre
@@ -121,6 +133,7 @@ void Joystick::poll()
 		down[i] = on;
 		if (on && onButton)
 			onButton(i);
-		drone->run(btnCfg[i].toObject(), on);
+		for (const QJsonValue &a : actionsOf(btnCfg[i]))
+			drone->run(a.toObject(), on);
 	}
 }

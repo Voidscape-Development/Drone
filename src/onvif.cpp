@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QAuthenticator>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRandomGenerator>
@@ -200,6 +201,16 @@ public:
 			ptzCmd("GotoPreset", token);
 	}
 	void home() override { ptzCmd("GotoHomePosition"); }
+	void probe(std::function<void(bool, int)> done) override
+	{
+		auto *clock = new QElapsedTimer;
+		clock->start();
+		post(device, "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>",
+		     [=](const QString &reply) {
+			     done(reply.contains("Capabilities"), (int)clock->elapsed());
+			     delete clock;
+		     });
+	}
 };
 
 Camera *createOnvif(const QJsonObject &cfg, QObject *parent)

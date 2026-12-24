@@ -54,11 +54,11 @@ Drone::Drone() : joystick(new Joystick(this))
 	}
 }
 
-bool Drone::live(Camera *c) const
+int Drone::tally(Camera *c) const
 {
 	OBSSourceAutoRelease s = c && !c->source().isEmpty() ? obs_get_source_by_name(qUtf8Printable(c->source()))
 							     : nullptr;
-	return s && obs_source_active(s);
+	return !s ? 0 : obs_source_active(s) ? 2 : obs_source_showing(s) ? 1 : 0;
 }
 
 void Drone::setCameras(const QJsonArray &list)
@@ -93,16 +93,29 @@ void Drone::select(int i)
 	emit changed();
 }
 
+// Manual movement means the camera is no longer sitting on its last preset
+static void moved(Camera *c, bool moving)
+{
+	if (!moving || !c->lastPreset)
+		return;
+	c->lastPreset = 0;
+	emit drone->changed();
+}
+
 void Drone::move(double p, double t)
 {
-	if (Camera *c = cam(); c && (!locked(c) || (!p && !t)))
+	if (Camera *c = cam(); c && (!locked(c) || (!p && !t))) {
 		c->move(p, t);
+		moved(c, p || t);
+	}
 }
 
 void Drone::zoom(double v)
 {
-	if (Camera *c = cam(); c && (!locked(c) || !v))
+	if (Camera *c = cam(); c && (!locked(c) || !v)) {
 		c->zoom(v);
+		moved(c, v);
+	}
 }
 
 void Drone::focus(double v)
@@ -113,8 +126,12 @@ void Drone::focus(double v)
 
 void Drone::preset(int n, bool save)
 {
-	if (Camera *c = cam(); c && (save || !locked(c)))
-		c->preset(n, save);
+	Camera *c = cam();
+	if (!c || (!save && locked(c)))
+		return;
+	c->preset(n, save);
+	c->lastPreset = n;
+	emit changed();
 }
 
 void Drone::run(const QJsonObject &a, bool down)
@@ -206,10 +223,10 @@ void Drone::sceneEvent(bool preview)
 		for (const QJsonValue &v : std::as_const(scenePresets))
 			for (Camera *c : cameras)
 				if (v["scene"] == sceneName && v["camera"] == c->name() && !(studio && locked(c)))
-					c->preset(v["preset"].toInt(), false);
-		for (int i = 0; autoSelect && i < cameras.size(); i++) {
+					c->preset(c->lastPreset = v["preset"].toInt(), false);
+		for (int i = 0; i < cameras.size(); i++) {
 			const QString src = cameras[i]->source();
-			if (!src.isEmpty() &&
+			if (!src.isEmpty() && cameras[i]->cfg["follow"].toBool(true) &&
 			    obs_scene_find_source_recursive(obs_scene_from_source(scene), qUtf8Printable(src))) {
 				select(i);
 				break;
@@ -233,8 +250,6 @@ void Drone::load()
 	current = o["current"].toInt();
 	speed = o["speed"].toDouble(0.5);
 	zoomSpeed = o["zoomSpeed"].toDouble(0.5);
-	lockLive = o["lockLive"].toBool(true);
-	autoSelect = o["autoSelect"].toBool(true);
 	controller = o["controller"].toObject();
 	scenePresets = o["scenePresets"].toArray();
 	setCameras(o["cameras"].toArray());
@@ -259,8 +274,6 @@ void Drone::save()
 		{"current", current},
 		{"speed", speed},
 		{"zoomSpeed", zoomSpeed},
-		{"lockLive", lockLive},
-		{"autoSelect", autoSelect},
 		{"controller", controller},
 		{"scenePresets", scenePresets},
 		{"hotkeys", QJsonDocument::fromJson(obs_data_get_json(keys)).object()},

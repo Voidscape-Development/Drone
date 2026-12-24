@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -37,6 +38,7 @@ class Camera : public QObject {
 public:
 	QJsonObject cfg;
 	bool af = true;
+	int lastPreset = 0; // last recalled or saved preset, cleared by manual movement
 
 	Camera(const QJsonObject &c, QObject *parent) : QObject(parent), cfg(c) {}
 	QString name() const { return cfg["name"].toString(); }
@@ -49,6 +51,8 @@ public:
 	virtual void onePushFocus() = 0;
 	virtual void preset(int n, bool save) = 0;
 	virtual void home() = 0;
+	// Reports whether the camera answers and after how many milliseconds
+	virtual void probe(std::function<void(bool, int)> done) = 0;
 };
 
 Camera *createVisca(const QJsonObject &cfg, QObject *parent);
@@ -77,6 +81,8 @@ public:
 	int axes();
 	int buttons(); // 4 extra virtual buttons per hat: up, right, down, left
 	int plainButtons();
+	QString name();
+	double axis(int i); // raw position, -1..1
 };
 
 class Drone : public QObject {
@@ -93,15 +99,16 @@ public:
 	QList<Camera *> cameras;
 	int current = -1;
 	double speed = 0.5, zoomSpeed = 0.5;
-	bool lockLive = true, autoSelect = true, unlocked = false;
-	QJsonObject controller;  // {device, deadzone, axes: [{func, invert}], buttons: [action]}
+	bool unlocked = false;
+	QJsonObject controller;  // {device, deadzone, axes: [{func, invert}], buttons: [[action]]}
 	QJsonArray scenePresets; // [{scene, camera, preset}]
 	Joystick *joystick;
 
 	Drone();
 	Camera *cam() const { return cameras.value(current); }
-	bool live(Camera *c) const;
-	bool locked(Camera *c) const { return lockLive && !unlocked && live(c); }
+	int tally(Camera *c) const; // 0 idle, 1 preview, 2 program
+	bool live(Camera *c) const { return tally(c) == 2; }
+	bool locked(Camera *c) const { return c && c->cfg["lock"].toBool(true) && !unlocked && live(c); }
 	void setCameras(const QJsonArray &list);
 	QJsonArray cameraConfigs() const;
 	void select(int i);
@@ -120,4 +127,11 @@ signals:
 
 extern Drone *drone;
 QWidget *createDock(QWidget *parent);
+QIcon svgIcon(const QString &path, const QString &color, int size = 18, double stroke = 2);
+QString styleSheet();
+// A button's actions: a list, or a single object in configs written before multi-action support
+inline QJsonArray actionsOf(const QJsonValue &v)
+{
+	return v.isArray() ? v.toArray() : v.isObject() ? QJsonArray{v} : QJsonArray();
+}
 void showSettings(QWidget *parent);

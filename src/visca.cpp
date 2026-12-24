@@ -17,6 +17,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include "drone.hpp"
+#include <QElapsedTimer>
 #include <QTcpSocket>
 #include <QUdpSocket>
 #include <QtEndian>
@@ -86,6 +87,8 @@ class Visca : public Camera {
 	quint32 seq = 0;
 	char addr = '\x81';
 	QByteArray lastMove, lastZoom, lastFocus;
+	std::function<void()> onReply;
+	bool serialOpen = false;
 
 	// Sony VISCA over IP framing: payload type, payload length, sequence number
 	QByteArray frame(quint16 type, const QByteArray &payload)
@@ -100,8 +103,11 @@ class Visca : public Camera {
 	void send(const QByteArray &body)
 	{
 		QByteArray p = addr + body + '\xff';
-		if (!sock)
-			return serial.write(p);
+		if (!sock) {
+			if (serialOpen)
+				serial.write(p);
+			return;
+		}
 		if (sock->state() == QAbstractSocket::UnconnectedState) {
 			sock->connectToHost(cfg["host"].toString(), (quint16)cfg["port"].toInt());
 			seq = 0;
@@ -133,7 +139,7 @@ public:
 	{
 		if (c["type"] == "visca-serial") {
 			addr = (char)(0x80 + std::clamp(c["address"].toInt(1), 1, 7));
-			if (!serial.open(c["serial"].toString(), c["baud"].toInt(9600)))
+			if (!(serialOpen = serial.open(c["serial"].toString(), c["baud"].toInt(9600))))
 				blog(LOG_WARNING, "[drone] could not open serial port '%s'",
 				     qUtf8Printable(c["serial"].toString()));
 			return;
@@ -142,7 +148,11 @@ public:
 			sock = new QTcpSocket(this);
 		else
 			sock = new QUdpSocket(this);
-		connect(sock, &QIODevice::readyRead, this, [this] { sock->readAll(); });
+		connect(sock, &QIODevice::readyRead, this, [this] {
+			sock->readAll();
+			if (auto reply = std::exchange(onReply, nullptr))
+				reply();
+		});
 	}
 
 	void move(double p, double t) override
@@ -161,6 +171,24 @@ public:
 	void onePushFocus() override { send(cmd({1, 4, 0x18, 1})); }
 	void preset(int n, bool save) override { send(cmd({1, 4, 0x3f, save ? 1 : 2, n & 0x7f})); }
 	void home() override { send(cmd({1, 6, 4})); }
+	void probe(std::function<void(bool, int)> done) override
+	{
+		if (!sock)
+			return done(serialOpen, 0); // serial is write-only: report whether the port opened
+		auto *clock = new QElapsedTimer;
+		clock->start();
+		onReply = [=] {
+			done(true, (int)clock->elapsed());
+			delete clock;
+		};
+		QTimer::singleShot(1500, this, [=] {
+			if (!std::exchange(onReply, nullptr))
+				return;
+			done(false, 0);
+			delete clock;
+		});
+		send(QByteArray("\x09\x00\x02", 3)); // CAM_VersionInq
+	}
 };
 
 Camera *createVisca(const QJsonObject &cfg, QObject *parent)
