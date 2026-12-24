@@ -31,11 +31,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-frontend-api.h>
 #include <obs.hpp>
 
-#ifdef _MSC_VER
-// MSVC's optimiser hits an internal compiler error (C1001) on the dialog function
-#pragma optimize("", off)
-#endif
-
 static QStringList sourceNames()
 {
 	QStringList names;
@@ -73,6 +68,11 @@ static QMap<QString, QString> hotkeys()
 	return keys;
 }
 
+using SceneMoves = QPair<QString, QJsonArray>;
+static const char *const resultColors[] = {"#9aa1b2", "#8fe3b1", "#f0b46a"};
+static const char *const hatArrows[] = {"\u2191", "\u2192", "\u2193", "\u2190"};
+static const char *const statusDots[] = {"#6b7283", "#5fd38d", "#e0a050"};
+
 // Switch with a title and an explanatory second line
 struct Toggle : QCheckBox {
 	QString sub;
@@ -81,8 +81,8 @@ struct Toggle : QCheckBox {
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
-		QFont small = font();
-		small.setPointSizeF(font().pointSizeF() * 0.9);
+		QFont subFont = font();
+		subFont.setPointSizeF(font().pointSizeF() * 0.9);
 		p.setRenderHint(QPainter::Antialiasing);
 		p.setPen(Qt::NoPen);
 		p.setBrush(QColor(isChecked() ? "#4a78f0" : "#3a3f4c"));
@@ -92,7 +92,7 @@ struct Toggle : QCheckBox {
 		p.setPen(QColor("#e8eaf0"));
 		p.drawText(QRect(48, 0, width() - 48, 20), Qt::AlignVCenter, text());
 		p.setPen(QColor("#9aa1b2"));
-		p.setFont(small);
+		p.setFont(subFont);
 		p.drawText(QRect(48, 20, width() - 48, 20), Qt::AlignVCenter, sub);
 	}
 };
@@ -264,22 +264,19 @@ void showSettings(QWidget *parent)
 
 	std::function<void()> listCams, loadForm;
 	auto showResult = [=](int state, const QString &text) {
-		static const char *colors[] = {"#9aa1b2", "#8fe3b1", "#f0b46a"};
 		result->setVisible(!text.isEmpty());
-		result->setText(
-			text.isEmpty()
-				? ""
-				: QString("<span style='color:%1'>\u25cf&nbsp; %2</span>").arg(colors[state], text));
+		result->setText(text.isEmpty() ? ""
+					       : QString("<span style='color:%1'>\u25cf&nbsp; %2</span>")
+							 .arg(resultColors[state], text));
 	};
 	listCams = [&] {
 		clear(camList);
 		for (int i = 0; i < cams.size(); i++) {
-			static const char *dots[] = {"#6b7283", "#5fd38d", "#e0a050"};
 			const QJsonObject c = cams[i].toObject();
 			const bool isSerial = c["type"] == "visca-serial";
 			auto *b = tileButton(52);
 			auto *top = tileRow(b), *sub = tileRow(b);
-			dot(top, dots[status[i]]);
+			dot(top, statusDots[status[i]]);
 			part(top, c["name"].toString(), "font-weight: 700;", true);
 			dot(sub, "transparent");
 			part(sub,
@@ -516,7 +513,6 @@ void showSettings(QWidget *parent)
 		clear(cards);
 		cardFrames.clear();
 		const int plain = joy->buttons() ? joy->plainButtons() : (int)btns.size();
-		static const QStringList hat = {"\u2191", "\u2192", "\u2193", "\u2190"};
 		for (int b = 0; b < btns.size(); b++) {
 			auto *card = frame("card");
 			auto *grid = new QGridLayout(card);
@@ -532,7 +528,7 @@ void showSettings(QWidget *parent)
 				const QJsonObject a = btns[b][r].toObject();
 				auto *lead = label(r           ? QString::number(r + 1)
 						   : b < plain ? QString::number(b + 1)
-							       : hat[(b - plain) % 4],
+							       : QString::fromUtf8(hatArrows[(b - plain) % 4]),
 						   r ? "muted" : "badge");
 				auto *action = combo(actionIds, "Action.", a["type"].toString());
 				auto *target = new QComboBox;
@@ -550,7 +546,7 @@ void showSettings(QWidget *parent)
 						{"num", v.typeId() == QMetaType::Int ? v.toInt() : 1},
 						{"text", v.typeId() == QMetaType::QString ? v.toString() : ""}};
 				};
-				QObject::connect(action, &QComboBox::activated, &d, [=, &btns, &fillTarget] {
+				QObject::connect(action, &QComboBox::activated, &d, [&, b, r, action, target, write] {
 					btns[b][r] = QJsonObject{{"type", action->currentData().toString()}};
 					fillTarget(target, btns[b][r].toObject());
 					write();
@@ -609,12 +605,12 @@ void showSettings(QWidget *parent)
 	addPage("Settings.ControllerTab", ctlPage);
 
 	// ---------- Scene presets: one card per scene, one row per camera move ----------
-	QList<QPair<QString, QJsonArray>> moves;
+	QList<SceneMoves> moves;
 	for (const QJsonValue &v : std::as_const(drone->scenePresets)) {
 		auto it = std::find_if(moves.begin(), moves.end(),
-				       [&](auto &m) { return m.first == v["scene"].toString(); });
+				       [&](const SceneMoves &m) { return m.first == v["scene"].toString(); });
 		if (it == moves.end())
-			it = moves.insert(moves.end(), {v["scene"].toString(), {}});
+			it = moves.insert(moves.end(), SceneMoves(v["scene"].toString(), QJsonArray()));
 		it->second << v;
 	}
 	OBSSourceAutoRelease program = obs_frontend_get_current_scene();
@@ -714,13 +710,16 @@ void showSettings(QWidget *parent)
 	QObject::connect(addScene, &QPushButton::clicked, &d, [&] {
 		QMenu menu(&d);
 		for (const QString &s : scenes)
-			if (std::none_of(moves.begin(), moves.end(), [&](auto &m) { return m.first == s; }))
+			if (std::none_of(moves.begin(), moves.end(), [&](const SceneMoves &m) { return m.first == s; }))
 				menu.addAction(s);
 		QAction *picked = cams.isEmpty() || menu.isEmpty() ? nullptr
 								   : menu.exec(addScene->mapToGlobal(QPoint(0, 36)));
 		if (!picked)
 			return;
-		moves.append({picked->text(), {QJsonObject{{"camera", cams.at(0)["name"].toString()}, {"preset", 1}}}});
+		QJsonObject move;
+		move["camera"] = cams.at(0)["name"].toString();
+		move["preset"] = 1;
+		moves.append(SceneMoves(picked->text(), QJsonArray{move}));
 		buildScenes();
 	});
 	QObject::connect(group, &QButtonGroup::idClicked, &d, [&](int id) {

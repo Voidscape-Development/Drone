@@ -81,9 +81,4 @@ target_sources(
     src/onvif.cpp
 )
 
-# MSVC hits an internal compiler error (C1001) on this file during link-time code generation
-if(MSVC)
-  set_source_files_properties(src/settings.cpp PROPERTIES COMPILE_OPTIONS "/GL-")
-endif()
-
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
