@@ -90,9 +90,8 @@ void camerasPage(Dialog &s)
 	std::function<void()> listCams, loadForm;
 	auto showResult = [=](int state, const QString &text) {
 		result->setVisible(!text.isEmpty());
-		result->setText(text.isEmpty() ? ""
-					       : QString("<span style='color:%1'>\u25cf&nbsp; %2</span>")
-							 .arg(resultColors[state], text));
+		result->setText(
+			QString("<span style='color:%1'>\u25cf&nbsp; %2</span>").arg(resultColors[state], text));
 	};
 	listCams = [&] {
 		clear(camList);
@@ -104,10 +103,10 @@ void camerasPage(Dialog &s)
 			dot(top, statusDots[status[i]]);
 			part(top, c["name"].toString(), "font-weight: 700;", true);
 			dot(sub, "transparent");
-			part(sub,
-			     T("TypeShort." + c["type"].toString()) + " \u00b7 " +
-				     (status[i] == 2 ? T("Settings.Unreachable")
-						     : (isSerial ? c["serial"] : c["host"]).toString()),
+			QString where = c[isSerial ? "serial" : "host"].toString();
+			if (status[i] == 2)
+				where = T("Settings.Unreachable");
+			part(sub, T("TypeShort." + c["type"].toString()) + " \u00b7 " + where,
 			     "color: #9aa1b2; font-size: 12px;", true);
 			b->setProperty("kind", "flat");
 			setProp(b, "on", i == row);
@@ -154,21 +153,19 @@ void camerasPage(Dialog &s)
 		if (row < 0)
 			return;
 		QJsonObject c = cams[row].toObject();
-		for (auto &[key, value] : std::initializer_list<std::pair<const char *, QJsonValue>>{
-			     {"name", name->text()},
-			     {"type", type->currentData().toString()},
-			     {"host", host->text().trimmed()},
-			     {"port", port->value()},
-			     {"serial", serial->text().trimmed()},
-			     {"baud", baud->currentText().toInt()},
-			     {"address", address->value()},
-			     {"presetCount", presetN->value()},
-			     {"user", user->text()},
-			     {"pass", pass->text()},
-			     {"source", source->currentData().toString()},
-			     {"lock", lockLive->isChecked()},
-			     {"follow", follow->isChecked()}})
-			c[key] = value;
+		c["name"] = name->text();
+		c["type"] = type->currentData().toString();
+		c["host"] = host->text().trimmed();
+		c["port"] = port->value();
+		c["serial"] = serial->text().trimmed();
+		c["baud"] = baud->currentText().toInt();
+		c["address"] = address->value();
+		c["presetCount"] = presetN->value();
+		c["user"] = user->text();
+		c["pass"] = pass->text();
+		c["source"] = source->currentData().toString();
+		c["lock"] = lockLive->isChecked();
+		c["follow"] = follow->isChecked();
 		cams[row] = c;
 		status[row] = 0;
 		listCams();
@@ -197,10 +194,14 @@ void camerasPage(Dialog &s)
 				return; // edited or removed while the probe was running
 			status[i] = ok ? 1 : 2;
 			listCams();
-			if (report && i == row)
-				showResult(status[i], !ok                           ? T("Settings.NoResponse")
-						      : c["type"] == "visca-serial" ? T("Settings.PortOpened")
-										    : T("Settings.Responded").arg(ms));
+			if (!report || i != row)
+				return;
+			QString text = T("Settings.Responded").arg(ms);
+			if (!ok)
+				text = T("Settings.NoResponse");
+			else if (c["type"] == "visca-serial")
+				text = T("Settings.PortOpened");
+			showResult(status[i], text);
 		});
 	};
 	QObject::connect(test, &QPushButton::clicked, &d, [&] {
