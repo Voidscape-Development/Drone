@@ -33,6 +33,10 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
   )
+  if(APPLE)
+    # Xcode's script environment has conflicting deployment targets, which breaks AUTOMOC's compiler predefines call
+    list(APPEND CMAKE_CXX_COMPILER_PREDEFINES_COMMAND -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET})
+  endif()
 endif()
 
 # SDL3 (joystick subsystem only) is built from source and linked statically
