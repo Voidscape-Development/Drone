@@ -44,9 +44,9 @@ void Joystick::configure(const QJsonObject &cfg)
 	deadzone = cfg["deadzone"].toDouble(0.15);
 	axisMap.clear();
 	actions.clear();
-	for (const QJsonValue &a : cfg["axes"].toArray())
+	for (const QJsonValue a : cfg["axes"].toArray())
 		axisMap.append({(int)axisFuncs.indexOf(a["func"].toString()), a["invert"].toBool()});
-	for (const QJsonValue &b : cfg["buttons"].toArray())
+	for (const QJsonValue b : cfg["buttons"].toArray())
 		actions << actionsOf(b);
 }
 
@@ -148,7 +148,7 @@ void Joystick::poll()
 		down[i] = on;
 		if (on && onButton)
 			onButton(i);
-		for (const QJsonValue &a : actions.value(i))
+		for (const QJsonValue a : actions.value(i))
 			drone->run(a.toObject(), on);
 	}
 }

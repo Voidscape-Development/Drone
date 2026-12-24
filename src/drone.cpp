@@ -65,7 +65,7 @@ void Drone::setCameras(const QJsonArray &list)
 {
 	qDeleteAll(cameras);
 	cameras.clear();
-	for (const QJsonValue &v : list) {
+	for (const QJsonValue v : list) {
 		const QJsonObject c = v.toObject();
 		cameras << (c["type"] == "onvif" ? createOnvif(c, this) : createVisca(c, this));
 	}
@@ -220,7 +220,7 @@ void Drone::sceneEvent(bool preview)
 					     : obs_frontend_get_current_scene();
 	if (preview == studio && scene) {
 		const QString sceneName = obs_source_get_name(scene);
-		for (const QJsonValue &v : std::as_const(scenePresets))
+		for (const QJsonValue v : std::as_const(scenePresets))
 			for (Camera *c : cameras)
 				if (v["scene"] == sceneName && v["camera"] == c->name() && !(studio && locked(c)))
 					c->preset(c->lastPreset = v["preset"].toInt(), false);

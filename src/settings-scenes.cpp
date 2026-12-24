@@ -29,7 +29,7 @@ void scenesPage(Dialog &s)
 
 	// ---------- Scene presets: one card per scene, one row per camera move ----------
 	QList<SceneMoves> moves;
-	for (const QJsonValue &v : std::as_const(drone->scenePresets)) {
+	for (const QJsonValue v : std::as_const(drone->scenePresets)) {
 		auto it = std::find_if(moves.begin(), moves.end(),
 				       [&](const SceneMoves &m) { return m.first == v["scene"].toString(); });
 		if (it == moves.end())
@@ -92,7 +92,7 @@ void scenesPage(Dialog &s)
 				auto *del =
 					iconButton(icons::cross, "flat", T("Settings.RemoveMove"), 28, 12, "#9aa1b2");
 				QJsonObject camCfg;
-				for (const QJsonValue &c : std::as_const(cams)) {
+				for (const QJsonValue c : std::as_const(cams)) {
 					camera->addItem(c["name"].toString());
 					if (c["name"] == m["camera"])
 						camCfg = c.toObject();
@@ -190,7 +190,7 @@ void scenesPage(Dialog &s)
 		return;
 	QJsonArray sceneOut;
 	for (const auto &m : std::as_const(moves))
-		for (const QJsonValue &v : m.second)
+		for (const QJsonValue v : m.second)
 			sceneOut << QJsonObject{{"scene", m.first}, {"camera", v["camera"]}, {"preset", v["preset"]}};
 	drone->scenePresets = sceneOut;
 }

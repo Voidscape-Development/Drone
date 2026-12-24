@@ -220,7 +220,7 @@ void controllerPage(Dialog &s)
 				       {"invert", axisInvert[i]->isChecked()}};
 	for (const QJsonArray &list : std::as_const(btns)) {
 		QJsonArray kept;
-		for (const QJsonValue &a : list)
+		for (const QJsonValue a : list)
 			if (a["type"] != "none")
 				kept << a;
 		btnOut << kept;
