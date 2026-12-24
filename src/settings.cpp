@@ -31,6 +31,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-frontend-api.h>
 #include <obs.hpp>
 
+#ifdef _MSC_VER
+// MSVC's optimiser hits an internal compiler error (C1001) on the dialog function
+#pragma optimize("", off)
+#endif
+
 static QStringList sourceNames()
 {
 	QStringList names;
