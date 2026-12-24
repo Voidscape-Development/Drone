@@ -1,59 +1,46 @@
-# OBS Plugin Template
+# Drone
 
-## Introduction
+PTZ camera control for OBS Studio: a dock, hotkeys and joystick/gamepad support for pan, tilt, zoom, focus, speed and presets.
 
-The plugin template is meant to be used as a starting point for OBS Studio plugin development. It includes:
+## Features
 
-* Boilerplate plugin source code
-* A CMake project file
-* GitHub Actions workflows and repository actions
+* **PTZ dock** (Docks → Drone PTZ): camera selector, 8-way pan/tilt pad with home, zoom, focus near/far, autofocus toggle, one-push autofocus, pan/tilt and zoom/focus speed sliders.
+* **Presets**: 12 per camera. Click to recall, tick *Save to preset...* then click to store, right-click to rename.
+* **Protocols**: VISCA over IP (Sony UDP framing), raw VISCA over UDP (PTZOptics style), VISCA over TCP, VISCA serial (RS-232/422) and ONVIF.
+* **Controller / joystick**: any device SDL3 recognises. Map axes to pan, tilt, zoom or focus (with invert and deadzone) and map buttons and hat directions to actions.
+* **Button actions**: recall/save preset, next/previous/specific camera, pan/tilt/zoom/focus, autofocus toggle, one-push AF, speed up/down, home, switch scene, transition preview to program, trigger any OBS hotkey.
+* **OBS hotkeys**: movement, zoom, focus, camera selection, speed, home and preset 1-9 recall appear under Settings → Hotkeys prefixed with `Drone:`.
+* **Linked sources**: link a camera to an OBS source so the dock selects that camera when its source is in the current scene (the preview scene in studio mode).
+* **Live lock**: movement and preset recall are blocked while the camera's linked source is on program. The dock shows `LIVE` and an *Unlock* override.
+* **Scene presets**: recall a preset automatically when a scene becomes active (when it enters preview in studio mode, so the move happens off air).
 
-## Supported Build Environments
+## Setup
 
-| Platform  | Tool   |
-|-----------|--------|
-| Windows   | Visual Studio 17 2022 |
-| macOS     | XCode 16.0 |
-| Windows, macOS  | CMake 3.30.5 |
-| Ubuntu 24.04 | CMake 3.28.3 |
-| Ubuntu 24.04 | `ninja-build` |
-| Ubuntu 24.04 | `pkg-config`
-| Ubuntu 24.04 | `build-essential` |
+1. Open the dock from **Docks → Drone PTZ** and click **Settings**.
+2. **Cameras** tab: add a camera, pick its protocol and connection details, and optionally its linked OBS source.
+3. **Controller** tab: choose the controller, assign axes and buttons. Pressing a button on the controller highlights its row.
+4. **Scene presets** tab: add scene → camera → preset rows.
 
-## Quick Start
+Default ports: 52381 (Sony VISCA over IP), 1259 (raw VISCA UDP), 5678 (VISCA TCP), 80 (ONVIF).
 
-An absolute bare-bones [Quick Start Guide](https://github.com/obsproject/obs-plugintemplate/wiki/Quick-Start-Guide) is available in the wiki.
+## Notes
 
-## Documentation
+* Preset numbers are sent to the camera as shown (preset 1 is VISCA memory 1 / ONVIF preset token `1`).
+* ONVIF uses WS-Security digest authentication, which needs the camera clock to be roughly in sync with the PC. The password is stored unencrypted in the OBS plugin configuration (`plugin_config/drone/drone.json`).
+* ONVIF has no one-push autofocus command, so that button switches the camera to autofocus instead.
+* Gamepad triggers rest at one end of their axis rather than the centre, so sticks are a better fit for zoom and focus.
 
-All documentation can be found in the [Plugin Template Wiki](https://github.com/obsproject/obs-plugintemplate/wiki).
+## Building
 
-Suggested reading to get up and running:
+Requires OBS Studio 30+ development files, Qt 6 and CMake 3.28+. SDL3 is fetched and statically linked at configure time.
 
-* [Getting started](https://github.com/obsproject/obs-plugintemplate/wiki/Getting-Started)
-* [Build system requirements](https://github.com/obsproject/obs-plugintemplate/wiki/Build-System-Requirements)
-* [Build system options](https://github.com/obsproject/obs-plugintemplate/wiki/CMake-Build-System-Options)
+```sh
+cmake --preset ubuntu-x86_64   # or windows-x64 / macos
+cmake --build --preset ubuntu-x86_64
+```
 
-## GitHub Actions & CI
+GitHub Actions builds Windows, macOS and Ubuntu packages for every pull request and for pushes to `main`. Pushing a semantic version tag (e.g. `1.0.0`) creates a draft release.
 
-Default GitHub Actions workflows are available for the following repository actions:
+## License
 
-* `push`: Run for commits or tags pushed to `master` or `main` branches.
-* `pr-pull`: Run when a Pull Request has been pushed or synchronized.
-* `dispatch`: Run when triggered by the workflow dispatch in GitHub's user interface.
-* `build-project`: Builds the actual project and is triggered by other workflows.
-* `check-format`: Checks CMake and plugin source code formatting and is triggered by other workflows.
-
-The workflows make use of GitHub repository actions (contained in `.github/actions`) and build scripts (contained in `.github/scripts`) which are not needed for local development, but might need to be adjusted if additional/different steps are required to build the plugin.
-
-### Retrieving build artifacts
-
-Successful builds on GitHub Actions will produce build artifacts that can be downloaded for testing. These artifacts are commonly simple archives and will not contain package installers or installation programs.
-
-### Building a Release
-
-To create a release, an appropriately named tag needs to be pushed to the `main`/`master` branch using semantic versioning (e.g., `12.3.4`, `23.4.5-beta2`). A draft release will be created on the associated repository with generated installer packages or installation programs attached as release artifacts.
-
-## Signing and Notarizing on macOS
-
-Basic concepts of codesigning and notarization on macOS are explained in the correspodning [Wiki article](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS) which has a specific section for the [GitHub Actions setup](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS#setting-up-code-signing-for-github-actions).
+GPL-2.0-or-later. See [LICENSE](LICENSE).

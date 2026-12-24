@@ -1,0 +1,303 @@
+/*
+Drone - PTZ camera control for OBS Studio
+Copyright (C) 2026 Voidscape Development
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#include "drone.hpp"
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <obs-frontend-api.h>
+#include <obs.hpp>
+#include <plugin-support.h>
+#include <util/util.hpp>
+
+OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
+
+Drone *drone = nullptr;
+
+Drone::Drone() : joystick(new Joystick(this))
+{
+	// Hotkeys cover every argument-less action plus the first nine preset recalls
+	QList<QJsonObject> actions;
+	for (const QString &id : actionIds.mid(3))
+		if (id != "camera_select" && id != "scene" && id != "obs_hotkey")
+			actions << QJsonObject{{"type", id}};
+	for (int i = 1; i <= 9; i++)
+		actions << QJsonObject{{"type", "preset_recall"}, {"num", i}};
+	hotkeys.reserve(actions.size());
+	for (const QJsonObject &a : actions) {
+		const QString id = a["type"].toString(),
+			      n = a.contains("num") ? QString(" %1").arg(a["num"].toInt()) : "";
+		hotkeys.append({0, ("Drone." + id + n.trimmed()).toUtf8(), a});
+		hotkeys.last().id = obs_hotkey_register_frontend(
+			hotkeys.last().name, qUtf8Printable("Drone: " + T("Action." + id) + n),
+			[](void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed) {
+				const QJsonObject action = *static_cast<QJsonObject *>(data);
+				QMetaObject::invokeMethod(drone, [=] { drone->run(action, pressed); });
+			},
+			&hotkeys.last().action);
+	}
+}
+
+bool Drone::live(Camera *c) const
+{
+	OBSSourceAutoRelease s = c && !c->source().isEmpty() ? obs_get_source_by_name(qUtf8Printable(c->source()))
+							     : nullptr;
+	return s && obs_source_active(s);
+}
+
+void Drone::setCameras(const QJsonArray &list)
+{
+	qDeleteAll(cameras);
+	cameras.clear();
+	for (const QJsonValue &v : list) {
+		const QJsonObject c = v.toObject();
+		cameras << (c["type"] == "onvif" ? createOnvif(c, this) : createVisca(c, this));
+	}
+	current = cameras.isEmpty() ? -1 : std::clamp(current, 0, (int)cameras.size() - 1);
+	emit changed();
+}
+
+QJsonArray Drone::cameraConfigs() const
+{
+	QJsonArray list;
+	for (Camera *c : cameras)
+		list << c->cfg;
+	return list;
+}
+
+void Drone::select(int i)
+{
+	if (cameras.isEmpty() || i == current)
+		return;
+	move(0, 0);
+	zoom(0);
+	focus(0);
+	current = (int)((i + cameras.size()) % cameras.size());
+	unlocked = false;
+	emit changed();
+}
+
+void Drone::move(double p, double t)
+{
+	if (Camera *c = cam(); c && (!locked(c) || (!p && !t)))
+		c->move(p, t);
+}
+
+void Drone::zoom(double v)
+{
+	if (Camera *c = cam(); c && (!locked(c) || !v))
+		c->zoom(v);
+}
+
+void Drone::focus(double v)
+{
+	if (Camera *c = cam(); c && (!locked(c) || !v))
+		c->focus(v);
+}
+
+void Drone::preset(int n, bool save)
+{
+	if (Camera *c = cam(); c && (save || !locked(c)))
+		c->preset(n, save);
+}
+
+void Drone::run(const QJsonObject &a, bool down)
+{
+	const QString t = a["type"].toString(), text = a["text"].toString();
+	const int n = a["num"].toInt(1);
+	Camera *c = cam();
+	auto dir = [&](double &axis, double v) {
+		axis = down ? v : 0;
+		move(pan * speed, tilt * speed);
+	};
+	auto setSpeed = [&](double d) {
+		speed = std::clamp(speed + d, 0.1, 1.0);
+		emit changed();
+	};
+
+	if (t == "pan_left")
+		dir(pan, -1);
+	else if (t == "pan_right")
+		dir(pan, 1);
+	else if (t == "tilt_up")
+		dir(tilt, 1);
+	else if (t == "tilt_down")
+		dir(tilt, -1);
+	else if (t == "zoom_in" || t == "zoom_out")
+		zoom(down ? (t == "zoom_in" ? zoomSpeed : -zoomSpeed) : 0);
+	else if (t == "focus_far" || t == "focus_near")
+		focus(down ? (t == "focus_far" ? zoomSpeed : -zoomSpeed) : 0);
+	else if (t == "obs_hotkey") {
+		struct Ctx {
+			QByteArray name;
+			bool down;
+		} ctx{text.toUtf8(), down};
+		obs_enum_hotkeys(
+			[](void *data, obs_hotkey_id id, obs_hotkey_t *key) {
+				auto *x = static_cast<Ctx *>(data);
+				if (x->name != obs_hotkey_get_name(key))
+					return true;
+				obs_hotkey_trigger_routed_callback(id, x->down);
+				return false;
+			},
+			&ctx);
+	} else if (!down)
+		return;
+	else if (t == "preset_recall" || t == "preset_save")
+		preset(n, t == "preset_save");
+	else if (t == "camera_next" || t == "camera_prev")
+		select(current + (t == "camera_next" ? 1 : -1));
+	else if (t == "camera_select" && n >= 1 && n <= cameras.size())
+		select(n - 1);
+	else if (t == "speed_up")
+		setSpeed(0.1);
+	else if (t == "speed_down")
+		setSpeed(-0.1);
+	else if (t == "transition")
+		obs_frontend_preview_program_trigger_transition();
+	else if (t == "scene") {
+		OBSSourceAutoRelease s = obs_get_source_by_name(qUtf8Printable(text));
+		if (s && obs_frontend_preview_program_mode_active())
+			obs_frontend_set_current_preview_scene(s);
+		else if (s)
+			obs_frontend_set_current_scene(s);
+	} else if (!c)
+		return;
+	else if (t == "af_toggle") {
+		c->autoFocus(c->af = !c->af);
+		emit changed();
+	} else if (t == "one_push")
+		c->onePushFocus();
+	else if (t == "home" && !locked(c))
+		c->home();
+}
+
+// Called when the preview (studio mode) or program scene changes
+void Drone::sceneEvent(bool preview)
+{
+	const bool studio = obs_frontend_preview_program_mode_active();
+	for (Camera *c : cameras) { // a camera that just went live must not keep moving
+		if (!locked(c))
+			continue;
+		c->move(0, 0);
+		c->zoom(0);
+		c->focus(0);
+	}
+	OBSSourceAutoRelease scene = preview ? obs_frontend_get_current_preview_scene()
+					     : obs_frontend_get_current_scene();
+	if (preview == studio && scene) {
+		const QString sceneName = obs_source_get_name(scene);
+		for (const QJsonValue &v : std::as_const(scenePresets))
+			for (Camera *c : cameras)
+				if (v["scene"] == sceneName && v["camera"] == c->name() && !(studio && locked(c)))
+					c->preset(v["preset"].toInt(), false);
+		for (int i = 0; autoSelect && i < cameras.size(); i++) {
+			const QString src = cameras[i]->source();
+			if (!src.isEmpty() &&
+			    obs_scene_find_source_recursive(obs_scene_from_source(scene), qUtf8Printable(src))) {
+				select(i);
+				break;
+			}
+		}
+	}
+	emit changed();
+}
+
+static QString configFile()
+{
+	return QString::fromUtf8(BPtr<char>(obs_module_config_path("drone.json")).Get());
+}
+
+void Drone::load()
+{
+	QFile f(configFile());
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+	current = o["current"].toInt();
+	speed = o["speed"].toDouble(0.5);
+	zoomSpeed = o["zoomSpeed"].toDouble(0.5);
+	lockLive = o["lockLive"].toBool(true);
+	autoSelect = o["autoSelect"].toBool(true);
+	controller = o["controller"].toObject();
+	scenePresets = o["scenePresets"].toArray();
+	setCameras(o["cameras"].toArray());
+
+	OBSDataAutoRelease keys =
+		obs_data_create_from_json(QJsonDocument(o["hotkeys"].toObject()).toJson().constData());
+	for (auto &h : hotkeys) {
+		OBSDataArrayAutoRelease binding = obs_data_get_array(keys, h.name);
+		obs_hotkey_load(h.id, binding);
+	}
+}
+
+void Drone::save()
+{
+	OBSDataAutoRelease keys = obs_data_create();
+	for (auto &h : hotkeys) {
+		OBSDataArrayAutoRelease binding = obs_hotkey_save(h.id);
+		obs_data_set_array(keys, h.name, binding);
+	}
+	const QJsonObject o{
+		{"cameras", cameraConfigs()},
+		{"current", current},
+		{"speed", speed},
+		{"zoomSpeed", zoomSpeed},
+		{"lockLive", lockLive},
+		{"autoSelect", autoSelect},
+		{"controller", controller},
+		{"scenePresets", scenePresets},
+		{"hotkeys", QJsonDocument::fromJson(obs_data_get_json(keys)).object()},
+	};
+	QDir().mkpath(QFileInfo(configFile()).path());
+	QFile f(configFile());
+	if (f.open(QIODevice::WriteOnly))
+		f.write(QJsonDocument(o).toJson());
+}
+
+bool obs_module_load(void)
+{
+	drone = new Drone;
+	drone->load();
+	obs_frontend_add_dock_by_id("drone-ptz-dock", obs_module_text("Dock.Title"),
+				    createDock(static_cast<QWidget *>(obs_frontend_get_main_window())));
+	obs_frontend_add_save_callback(
+		[](obs_data_t *, bool saving, void *) {
+			if (saving)
+				drone->save();
+		},
+		nullptr);
+	obs_frontend_add_event_callback(
+		[](enum obs_frontend_event event, void *) {
+			if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED ||
+			    event == OBS_FRONTEND_EVENT_PREVIEW_SCENE_CHANGED)
+				drone->sceneEvent(event == OBS_FRONTEND_EVENT_PREVIEW_SCENE_CHANGED);
+			else if (event == OBS_FRONTEND_EVENT_EXIT)
+				drone->save();
+		},
+		nullptr);
+	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
+	return true;
+}
+
+void obs_module_unload(void)
+{
+	delete drone;
+	drone = nullptr;
+}

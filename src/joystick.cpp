@@ -1,0 +1,126 @@
+/*
+Drone - PTZ camera control for OBS Studio
+Copyright (C) 2026 Voidscape Development
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#include "drone.hpp"
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <cmath>
+
+Joystick::Joystick(QObject *parent) : QObject(parent)
+{
+	SDL_SetMainReady();
+	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+	if (!SDL_Init(SDL_INIT_JOYSTICK)) {
+		blog(LOG_WARNING, "[drone] SDL joystick init failed: %s", SDL_GetError());
+		return;
+	}
+	connect(&timer, &QTimer::timeout, this, &Joystick::poll);
+	timer.start(33);
+}
+
+Joystick::~Joystick()
+{
+	if (joy)
+		SDL_CloseJoystick(joy);
+	SDL_Quit();
+}
+
+QStringList Joystick::devices()
+{
+	QStringList names;
+	int n = 0;
+	SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+	for (int i = 0; i < n; i++)
+		names << SDL_GetJoystickNameForID(ids[i]);
+	SDL_free(ids);
+	return names;
+}
+
+int Joystick::axes()
+{
+	return joy ? SDL_GetNumJoystickAxes(joy) : 0;
+}
+
+int Joystick::plainButtons()
+{
+	return joy ? SDL_GetNumJoystickButtons(joy) : 0;
+}
+
+int Joystick::buttons()
+{
+	return joy ? plainButtons() + 4 * SDL_GetNumJoystickHats(joy) : 0;
+}
+
+void Joystick::poll()
+{
+	SDL_UpdateJoysticks();
+	const QString want = drone->controller["device"].toString();
+	if (joy && (!SDL_JoystickConnected(joy) || (!want.isEmpty() && want != SDL_GetJoystickName(joy)))) {
+		SDL_CloseJoystick(joy);
+		joy = nullptr;
+		drone->move(0, 0);
+		drone->zoom(0);
+		drone->focus(0);
+	}
+	if (!joy) {
+		int n = 0;
+		SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+		for (int i = 0; i < n && !joy; i++)
+			if (want.isEmpty() || want == SDL_GetJoystickNameForID(ids[i]))
+				joy = SDL_OpenJoystick(ids[i]);
+		SDL_free(ids);
+		down.clear();
+		if (!joy)
+			return;
+	}
+
+	// Axes: deadzone, then a squared curve for finer control around the centre
+	const double dz = drone->controller["deadzone"].toDouble(0.15);
+	const QJsonArray axisCfg = drone->controller["axes"].toArray();
+	double v[4] = {};
+	for (int i = 0; i < axes() && i < axisCfg.size(); i++) {
+		const QJsonObject a = axisCfg[i].toObject();
+		const qsizetype f = axisFuncs.indexOf(a["func"].toString());
+		const double x = SDL_GetJoystickAxis(joy, i) / 32767.0, m = (std::abs(x) - dz) / (1 - dz);
+		if (f > 0 && m > 0)
+			v[f - 1] += std::min(m * m, 1.0) * ((x < 0) != a["invert"].toBool() ? -1 : 1);
+	}
+	if (v[0] != last[0] || v[1] != last[1])
+		drone->move(v[0] * drone->speed, v[1] * drone->speed);
+	if (v[2] != last[2])
+		drone->zoom(v[2] * drone->zoomSpeed);
+	if (v[3] != last[3])
+		drone->focus(v[3] * drone->zoomSpeed);
+	std::copy(v, v + 4, last);
+
+	const QJsonArray btnCfg = drone->controller["buttons"].toArray();
+	const int plain = plainButtons();
+	down.resize(buttons());
+	for (int i = 0; i < down.size(); i++) {
+		const bool on = i < plain ? SDL_GetJoystickButton(joy, i)
+					  : SDL_GetJoystickHat(joy, (i - plain) / 4) & (1 << (i - plain) % 4);
+		if (on == down[i])
+			continue;
+		down[i] = on;
+		if (on && onButton)
+			onButton(i);
+		drone->run(btnCfg[i].toObject(), on);
+	}
+}
