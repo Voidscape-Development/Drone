@@ -34,6 +34,8 @@ if(ENABLE_QT)
     PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
   )
   if(APPLE)
+    # The bundled Qt links the AGL framework, which the macOS 26 SDK no longer ships
+    set_target_properties(WrapOpenGL::WrapOpenGL PROPERTIES INTERFACE_LINK_LIBRARIES "-framework OpenGL")
     # Xcode's script environment has conflicting deployment targets, which breaks AUTOMOC's compiler predefines call
     list(APPEND CMAKE_CXX_COMPILER_PREDEFINES_COMMAND -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET})
   endif()
