@@ -24,7 +24,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QSlider>
 #include <QTimer>
 #include <memory>
-#include <QElapsedTimer>
 #include <QSvgRenderer>
 
 QIcon svgIcon(const QString &path, const QString &color, int size, double stroke)
@@ -320,15 +319,6 @@ QWidget *createDock(QWidget *parent)
 		}
 	};
 	auto refresh = [=] {
-		QElapsedTimer PERF;
-		PERF.start();
-		struct PerfLog {
-			QElapsedTimer &t;
-			~PerfLog()
-			{
-				blog(LOG_INFO, "[drone] PERF refresh %lld us", (long long)(t.nsecsElapsed() / 1000));
-			}
-		} perfLog{PERF};
 		Camera *c = drone->cam();
 		const bool live = c && c->cfg["lock"].toBool(true) && drone->live(c), locked = drone->locked(c);
 		const bool saving = store->isChecked();
