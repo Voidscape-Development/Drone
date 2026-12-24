@@ -76,6 +76,10 @@ target_sources(
     src/ui.hpp
     src/dock.cpp
     src/settings.cpp
+    src/settings.hpp
+    src/settings-cameras.cpp
+    src/settings-controller.cpp
+    src/settings-scenes.cpp
     src/joystick.cpp
     src/visca.cpp
     src/onvif.cpp
