@@ -33,6 +33,12 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
   )
+  if(APPLE)
+    # The bundled Qt links the AGL framework, which the macOS 26 SDK no longer ships
+    set_target_properties(WrapOpenGL::WrapOpenGL PROPERTIES INTERFACE_LINK_LIBRARIES "-framework OpenGL")
+    # Xcode's script environment has conflicting deployment targets, which breaks AUTOMOC's compiler predefines call
+    list(APPEND CMAKE_CXX_COMPILER_PREDEFINES_COMMAND -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET})
+  endif()
 endif()
 
 # SDL3 (joystick subsystem only) is built from source and linked statically
@@ -66,6 +72,8 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(SDL3)
 set(CMAKE_COMPILE_WARNING_AS_ERROR ${_warning_as_error})
+# Xcode applies the project-wide warning settings to SDL as well
+set_target_properties(SDL3-static SDL_uclibc PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3-static)
 
 target_sources(
