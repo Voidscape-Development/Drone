@@ -48,6 +48,8 @@ set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
 set(SDL_UNIX_CONSOLE_BUILD ON)
+# readelf rejects the .note.dlopen section, which breaks CPack's deb packaging
+set(SDL_DLOPEN_NOTES OFF)
 foreach(
   _subsystem
   AUDIO
