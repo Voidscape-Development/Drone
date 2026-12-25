@@ -48,6 +48,8 @@ set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
 set(SDL_UNIX_CONSOLE_BUILD ON)
+# readelf rejects the .note.dlopen section, which breaks CPack's deb packaging
+set(SDL_DLOPEN_NOTES OFF)
 foreach(
   _subsystem
   AUDIO
@@ -58,6 +60,7 @@ foreach(
   SENSOR
   POWER
   DIALOG
+  TRAY
 )
   set(SDL_${_subsystem} OFF)
 endforeach()
@@ -66,14 +69,14 @@ set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
 FetchContent_Declare(
   SDL3
   GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-  GIT_TAG release-3.2.26
+  GIT_TAG release-3.4.22
   GIT_SHALLOW ON
   EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(SDL3)
 set(CMAKE_COMPILE_WARNING_AS_ERROR ${_warning_as_error})
 # Xcode applies the project-wide warning settings to SDL as well
-set_target_properties(SDL3-static SDL_uclibc PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO)
+set_target_properties(SDL3-static PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3-static)
 
 target_sources(
