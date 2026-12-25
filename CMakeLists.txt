@@ -74,7 +74,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(SDL3)
 set(CMAKE_COMPILE_WARNING_AS_ERROR ${_warning_as_error})
 # Xcode applies the project-wide warning settings to SDL as well
-set_target_properties(SDL3-static SDL_uclibc PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO)
+set_target_properties(SDL3-static PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE SDL3::SDL3-static)
 
 target_sources(
