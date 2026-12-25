@@ -58,6 +58,7 @@ foreach(
   SENSOR
   POWER
   DIALOG
+  TRAY
 )
   set(SDL_${_subsystem} OFF)
 endforeach()
@@ -66,7 +67,7 @@ set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
 FetchContent_Declare(
   SDL3
   GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-  GIT_TAG release-3.2.26
+  GIT_TAG release-3.4.22
   GIT_SHALLOW ON
   EXCLUDE_FROM_ALL
 )
