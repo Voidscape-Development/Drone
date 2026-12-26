@@ -47,15 +47,20 @@ QString styleSheet()
 	return R"(
 #droneRoot, #droneRoot QWidget { background: #1b1d24; }
 #droneRoot, #droneRoot QScrollArea { border: none; }
+/* OBS themes give buttons and inputs margins and a fixed height, which clips anything taller. Qt reads
+   a height of -1 as "not set". */
+#droneRoot QPushButton, #droneRoot QComboBox, #droneRoot QAbstractSpinBox, #droneRoot QLineEdit,
+	#droneRoot QCheckBox { margin: 0; height: -1px; max-height: 9999px; }
+#droneRoot QCheckBox { color: #b4bbcb; }
 #droneRoot QLabel { color: #e8eaf0; background: transparent; border: none; }
 #droneRoot QLabel[kind="muted"] { color: #9aa1b2; font-size: 12px; }
 #droneRoot QLabel[kind="caps"] { color: #9aa1b2; font-size: 11px; font-weight: 600; }
 #droneRoot QLabel[kind="title"] { font-size: 15px; font-weight: 700; }
 #droneRoot QLabel[kind="pill"] { color: #b4bbcb; background: #262932; border-radius: 11px; padding: 3px 10px; font-size: 12px; }
-#droneRoot QLabel[kind="badge"] { background: #2e323d; border-radius: 14px; font-weight: 700; font-size: 12px; }
+#droneRoot QLabel[kind="badge"] { background: #2e323d; border-radius: 12px; font-weight: 700; font-size: 12px; }
 #droneRoot QLabel[kind="badge"][on="true"] { background: #5b8cff; color: #10131c; }
 #droneRoot QPushButton { background: #2e323d; color: #e8eaf0; border: none; border-radius: 8px; padding: 0 12px;
-	min-height: 32px; font-weight: 600; }
+	min-height: 28px; font-weight: 600; }
 #droneRoot QPushButton:hover { background: #3a3f4c; }
 #droneRoot QPushButton:pressed { background: #5b8cff; color: white; }
 #droneRoot QPushButton:disabled { color: #6b7283; }
@@ -66,37 +71,39 @@ QString styleSheet()
 #droneRoot QPushButton[kind="tile"][save="true"] { background: #33291f; border: 1.5px solid #e0a050; }
 #droneRoot QPushButton[kind="flat"] { background: transparent; }
 #droneRoot QPushButton[kind="flat"]:hover { background: #3a3f4c; }
+#droneRoot QPushButton[kind="flat"][on="false"] { border: 1.5px solid transparent; }
 #droneRoot QPushButton[kind="flat"][on="true"] { background: #2b3350; border: 1.5px solid #5b8cff; }
 #droneRoot QPushButton[kind="toggle"] { border-radius: 10px; padding: 0; min-height: 0; }
 #droneRoot QPushButton[kind="toggle"][on="true"] { background: #2b3350; }
-#droneRoot QPushButton[kind="rocker"] { background: transparent; border-radius: 0; padding: 0; min-height: 62px; }
+#droneRoot QPushButton[kind="rocker"] { background: transparent; border-radius: 0; padding: 0; min-height: 50px; }
 #droneRoot QPushButton[kind="rocker"]:hover { background: #3a3f4c; }
 #droneRoot QPushButton[kind="rocker"]:pressed, #droneRoot QPushButton[kind="dir"]:pressed { background: #5b8cff; }
-#droneRoot QPushButton[kind="dir"] { background: transparent; border-radius: 22px; padding: 0; }
+#droneRoot QPushButton[kind="dir"] { background: transparent; border-radius: 18px; padding: 0; min-height: 0; }
 #droneRoot QPushButton[kind="dir"]:hover { background: #3a3f4c; }
-#droneRoot QPushButton[kind="home"] { background: #1b1d24; border: 1px solid #3a3f4c; border-radius: 27px; padding: 0; }
+#droneRoot QPushButton[kind="home"] { background: #1b1d24; border: 1px solid #3a3f4c; border-radius: 23px; padding: 0; }
 #droneRoot QPushButton[kind="home"]:hover { background: #262932; }
-#droneRoot QPushButton[kind="primary"] { background: #4a78f0; color: white; padding: 0 20px; min-height: 36px; }
+#droneRoot QPushButton[kind="primary"] { background: #4a78f0; color: white; padding: 0 20px; min-height: 30px; }
 #droneRoot QPushButton[kind="primary"]:hover { background: #5b8cff; }
 #droneRoot QPushButton[kind="danger"] { background: transparent; color: #ff9a94; border: 1px solid #5b2a2a; }
 #droneRoot QPushButton[kind="warn"] { background: #b9742a; }
 #droneRoot QPushButton[kind="unlock"] { background: #c9443c; }
 #droneRoot QPushButton[kind="relock"] { background: #5b2a2a; }
 #droneRoot QPushButton[kind="tab"] { background: transparent; border-radius: 0; border-bottom: 2px solid transparent;
-	color: #9aa1b2; min-height: 40px; padding: 0 14px; }
+	color: #9aa1b2; min-height: 34px; padding: 0 14px; }
 #droneRoot QPushButton[kind="tab"]:checked { color: #e8eaf0; border-bottom: 2px solid #5b8cff; }
 #droneRoot QFrame[kind="panel"] { background: #22252d; border-radius: 14px; }
 #droneRoot QFrame[kind="card"] { background: #20232b; border: 1.5px solid transparent; border-radius: 10px; }
 #droneRoot QFrame[kind="card"][on="true"] { background: #2b3350; border: 1.5px solid #5b8cff; }
-#droneRoot QFrame[kind="rocker"] { background: #2e323d; border-radius: 24px; }
-#droneRoot QFrame[kind="pad"] { background: #2e323d; border: 1px solid #3a3f4c; border-radius: 94px; }
+#droneRoot QFrame[kind="rocker"] { background: #2e323d; border-radius: 20px; }
+#droneRoot QFrame[kind="pad"] { background: #2e323d; border: 1px solid #3a3f4c; border-radius: 76px; }
 #droneRoot QFrame[kind="lock"] { background: #3a1f22; border-radius: 10px; }
 #droneRoot QFrame[kind="lock"] QLabel { color: #ffd9d6; }
 #droneRoot QFrame[kind="line"] { background: #2e323d; }
 #droneRoot QLineEdit, #droneRoot QComboBox, #droneRoot QSpinBox, #droneRoot QDoubleSpinBox { background: #262932;
-	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; margin: 0; min-height: 30px; }
+	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; min-height: 26px; max-height: 26px; }
 #droneRoot QComboBox:disabled { color: #9aa1b2; }
 #droneRoot QComboBox::drop-down { border: none; width: 22px; }
+#droneRoot QAbstractSpinBox::up-button, #droneRoot QAbstractSpinBox::down-button { width: 0; border: none; }
 #droneRoot QSlider { background: transparent; min-height: 20px; }
 #droneRoot QSlider::groove:horizontal { height: 6px; background: #2e323d; border-radius: 3px; }
 #droneRoot QSlider::sub-page:horizontal { background: #5b8cff; border-radius: 3px; }
@@ -111,17 +118,17 @@ QWidget *createDock(QWidget *parent)
 	scroll->setStyleSheet(styleSheet());
 	scroll->setWidgetResizable(true);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	scroll->setMinimumWidth(360);
+	scroll->setMinimumWidth(300);
 	auto *dock = new QWidget;
 	scroll->setWidget(dock);
 	auto *root = new QVBoxLayout(dock);
-	root->setContentsMargins(16, 16, 16, 16);
-	root->setSpacing(14);
+	root->setContentsMargins(12, 12, 12, 12);
+	root->setSpacing(10);
 
 	// Header: title, controller status, settings
 	auto *header = new QHBoxLayout;
 	auto *pad = new QLabel;
-	auto *gear = iconButton(icons::settings, "flat", T("Dock.Settings"), 36);
+	auto *gear = iconButton(icons::settings, "flat", T("Dock.Settings"), 30);
 	header->setSpacing(10);
 	header->addWidget(label("Drone", "title"));
 	header->addWidget(pad);
@@ -130,7 +137,7 @@ QWidget *createDock(QWidget *parent)
 	root->addLayout(header);
 
 	auto *tiles = new QGridLayout;
-	tiles->setSpacing(8);
+	tiles->setSpacing(6);
 	root->addLayout(tiles);
 
 	// Live lock banner
@@ -150,7 +157,7 @@ QWidget *createDock(QWidget *parent)
 	auto *fade = new QGraphicsOpacityEffect(motion);
 	motion->setGraphicsEffect(fade);
 	auto *motionRow = new QHBoxLayout(motion);
-	motionRow->setContentsMargins(14, 14, 14, 14);
+	motionRow->setContentsMargins(12, 10, 12, 10);
 	auto hold = [](QPushButton *b, std::function<void(double)> fn) {
 		QObject::connect(b, &QPushButton::pressed, drone, [=] { fn(1); });
 		QObject::connect(b, &QPushButton::released, drone, [=] { fn(0); });
@@ -163,11 +170,11 @@ QWidget *createDock(QWidget *parent)
 		auto *v = new QVBoxLayout(box);
 		v->setContentsMargins(0, 0, 0, 0);
 		v->setSpacing(0);
-		box->setFixedWidth(48);
+		box->setFixedWidth(40);
 		for (int sign : {1, -1}) {
 			auto *b = hold(new QPushButton(sign > 0 ? up : down), [=](double on) { fn(on * sign); });
 			b->setProperty("kind", "rocker");
-			b->setStyleSheet(QString("font-size: %1px;").arg(big ? 20 : 12));
+			b->setStyleSheet(QString("font-size: %1px;").arg(big ? 18 : 12));
 			v->addWidget(b);
 			if (sign > 0)
 				v->addWidget(line());
@@ -182,26 +189,26 @@ QWidget *createDock(QWidget *parent)
 	rocker("+", "\u2212", T("Dock.Zoom"), true, [](double v) { drone->zoom(v * drone->zoomSpeed); });
 	motionRow->addStretch();
 	auto *ring = frame("pad");
-	ring->setFixedSize(188, 188);
+	ring->setFixedSize(152, 152);
 	struct Dir {
 		const char *icon;
 		int x, y, dx, dy;
 	};
 	for (const Dir &d :
-	     {Dir{icons::up, 72, 6, 0, 1}, Dir{icons::down, 72, 138, 0, -1}, Dir{icons::left, 6, 72, -1, 0},
-	      Dir{icons::right, 138, 72, 1, 0}, Dir{icons::upLeft, 25, 25, -1, 1}, Dir{icons::upRight, 119, 25, 1, 1},
-	      Dir{icons::downLeft, 25, 119, -1, -1}, Dir{icons::downRight, 119, 119, 1, -1}}) {
+	     {Dir{icons::up, 58, 4, 0, 1}, Dir{icons::down, 58, 112, 0, -1}, Dir{icons::left, 4, 58, -1, 0},
+	      Dir{icons::right, 112, 58, 1, 0}, Dir{icons::upLeft, 20, 20, -1, 1}, Dir{icons::upRight, 96, 20, 1, 1},
+	      Dir{icons::downLeft, 20, 96, -1, -1}, Dir{icons::downRight, 96, 96, 1, -1}}) {
 		const bool diagonal = d.dx && d.dy;
 		auto *b = hold(new QPushButton(ring),
 			       [=](double on) { drone->move(on * d.dx * drone->speed, on * d.dy * drone->speed); });
 		b->setProperty("kind", "dir");
-		b->setIcon(svgIcon(d.icon, diagonal ? "#8d94a6" : "#c9cfdd", diagonal ? 14 : 20, diagonal ? 3 : 2.5));
-		b->setIconSize(diagonal ? QSize(14, 14) : QSize(20, 20));
-		b->setGeometry(d.x, d.y, 44, 44);
+		b->setIcon(svgIcon(d.icon, diagonal ? "#8d94a6" : "#c9cfdd", diagonal ? 12 : 18, diagonal ? 3 : 2.5));
+		b->setIconSize(diagonal ? QSize(12, 12) : QSize(18, 18));
+		b->setGeometry(d.x, d.y, 36, 36);
 	}
-	auto *home = iconButton(icons::home, "home", T("Action.home"), 56, 20);
+	auto *home = iconButton(icons::home, "home", T("Action.home"), 46, 18);
 	home->setParent(ring);
-	home->move(66, 66);
+	home->move(53, 53);
 	QObject::connect(home, &QPushButton::clicked, drone, [] { drone->run({{"type", "home"}}, true); });
 	motionRow->addWidget(ring);
 	motionRow->addStretch();
@@ -211,24 +218,24 @@ QWidget *createDock(QWidget *parent)
 
 	// Focus buttons
 	auto *focusRow = new QHBoxLayout;
-	auto *af = tileButton(44), *onePush = new QPushButton(T("Dock.OnePush"));
+	auto *af = tileButton(36), *onePush = new QPushButton(T("Dock.OnePush"));
 	for (QPushButton *b : {af, onePush}) {
 		b->setProperty("kind", "toggle");
-		b->setStyleSheet("QPushButton { min-height: 44px; max-height: 44px; }");
+		b->setStyleSheet("QPushButton { min-height: 36px; max-height: 36px; }");
 		focusRow->addWidget(b, 1);
 	}
 	auto *afRow = tileRow(af);
 	afRow->addStretch();
 	auto *afDot = dot(afRow, ""), *afText = part(afRow, "", "font-weight: 600;");
 	afRow->addStretch();
-	focusRow->setSpacing(8);
+	focusRow->setSpacing(6);
 	root->addLayout(focusRow);
 
 	// Speed sliders
 	auto *speeds = frame("panel");
 	auto *speedGrid = new QGridLayout(speeds);
-	speedGrid->setContentsMargins(14, 12, 14, 12);
-	speedGrid->setSpacing(10);
+	speedGrid->setContentsMargins(12, 8, 12, 8);
+	speedGrid->setSpacing(8);
 	auto slider = [&](int row, const char *text, double Drone::*value) {
 		auto *s = new QSlider(Qt::Horizontal);
 		auto *pct = new QLabel;
@@ -259,7 +266,7 @@ QWidget *createDock(QWidget *parent)
 	presetHeader->addWidget(label(T("Dock.Presets"), "caps"));
 	presetHeader->addStretch();
 	presetHeader->addWidget(store);
-	presets->setSpacing(8);
+	presets->setSpacing(6);
 	QList<QPushButton *> presetButtons;
 	QList<QLabel *> presetNum, presetName;
 	auto setName = [](Camera *c, int i, const QString &name) {
@@ -271,7 +278,7 @@ QWidget *createDock(QWidget *parent)
 		drone->save();
 	};
 	for (int i = 0; i < maxPresets; i++) {
-		auto *b = tileButton(48);
+		auto *b = tileButton(38);
 		auto *row = tileRow(b);
 		presetNum << part(row, QString::number(i + 1), "");
 		presetName << part(row, "", "", true);
@@ -342,7 +349,7 @@ QWidget *createDock(QWidget *parent)
 			clearLayout(tiles);
 		for (int i = tiles->count(); i < drone->cameras.size(); i++) {
 			const int t = tally[i];
-			auto *tile = tileButton(56);
+			auto *tile = tileButton(46);
 			auto *top = tileRow(tile);
 			dot(top, tallyColor[t][0]);
 			part(top, T(QString("Dock.Tally%1").arg(t)),

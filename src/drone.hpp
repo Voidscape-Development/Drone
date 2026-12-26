@@ -83,7 +83,8 @@ class Joystick : public QObject {
 	void poll();
 
 public:
-	std::function<void(int)> onButton; // settings dialog hook
+	std::function<void(int)> onButton;  // settings dialog hook
+	QStringList buttonNames, axisNames; // per index, from the gamepad mapping; empty where it has none
 	Joystick(QObject *parent);
 	void configure(const QJsonObject &cfg);
 	~Joystick();

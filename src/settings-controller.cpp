@@ -47,15 +47,16 @@ void controllerPage(Dialog &s)
 	deadzone->setRange(0, 0.9);
 	deadzone->setSingleStep(0.05);
 	deadzone->setValue(ctl["deadzone"].toDouble(0.15));
-	devRow->setSpacing(12);
+	devRow->setSpacing(10);
 	devRow->addWidget(field(T("Settings.Controller"), device), 2);
 	devRow->addWidget(field(T("Settings.Deadzone"), deadzone), 1);
 
 	QList<Meter *> meters;
 	QList<QComboBox *> axisFunc;
 	QList<QCheckBox *> axisInvert;
-	axisGrid->setVerticalSpacing(10);
-	axisGrid->setHorizontalSpacing(12);
+	axisGrid->setContentsMargins(0, 0, 6, 0);
+	axisGrid->setVerticalSpacing(6);
+	axisGrid->setHorizontalSpacing(10);
 	axisGrid->setColumnStretch(1, 1);
 	for (int i = 0; i < std::max({joy->axes(), (int)axisCfg.size(), 6}); i++) {
 		const QJsonObject a = axisCfg[i].toObject();
@@ -63,7 +64,8 @@ void controllerPage(Dialog &s)
 		axisFunc << combo(axisFuncs, "Axis.", a["func"].toString());
 		axisInvert << new QCheckBox(T("Settings.Invert"));
 		axisInvert[i]->setChecked(a["invert"].toBool());
-		axisGrid->addWidget(label(T("Settings.Axis").arg(i + 1), "muted"), i, 0);
+		const QString name = joy->axisNames.value(i);
+		axisGrid->addWidget(label(name.isEmpty() ? T("Settings.Axis").arg(i + 1) : name, "muted"), i, 0);
 		axisGrid->addWidget(meters[i], i, 1);
 		axisGrid->addWidget(axisFunc[i], i, 2);
 		axisGrid->addWidget(axisInvert[i], i, 3);
@@ -78,13 +80,14 @@ void controllerPage(Dialog &s)
 	meterTimer.start(33);
 	auto *axisHint = label(T("Settings.AxisHint"), "muted");
 	axisHint->setWordWrap(true);
-	ctlLeft->setContentsMargins(20, 18, 20, 18);
-	ctlLeft->setSpacing(14);
+	axisGrid->setRowStretch(axisGrid->rowCount(), 1);
+	ctlLeft->setContentsMargins(16, 14, 10, 12);
+	ctlLeft->setSpacing(10);
 	ctlLeft->addLayout(devRow);
 	ctlLeft->addWidget(label(T("Settings.Axes"), "caps"));
-	ctlLeft->addLayout(axisGrid);
-	ctlLeft->addStretch();
+	ctlLeft->addWidget(scrolled(axisGrid), 1); // flight sticks have more axes than fit
 	ctlLeft->addWidget(axisHint);
+	devRow->setContentsMargins(0, 0, 6, 0);
 
 	// Each button owns an ordered list of actions
 	const QJsonArray btnCfg = ctl["buttons"].toArray();
@@ -93,6 +96,13 @@ void controllerPage(Dialog &s)
 		btns << actionsOf(btnCfg[i]);
 	QList<QFrame *> cardFrames;
 	int hot = -1;
+	// The controller's own name for a button (A, LB, Start), else its number or hat direction
+	auto buttonName = [&](int b, int plain) {
+		const QString name = joy->buttonNames.value(b);
+		return !name.isEmpty() ? name
+		       : b < plain     ? QString::number(b + 1)
+				       : QString::fromUtf8(hatArrows[(b - plain) % 4]);
+	};
 	auto fillTarget = [&](QComboBox *target, const QJsonObject &a) {
 		const QString t = a["type"].toString();
 		target->clear();
@@ -119,11 +129,12 @@ void controllerPage(Dialog &s)
 		clear(cards);
 		cardFrames.clear();
 		const int plain = joy->buttons() ? joy->plainButtons() : (int)btns.size();
+		const int leadWidth = joy->buttonNames.join("").isEmpty() ? 24 : 44; // room for "Start"
 		for (int b = 0; b < btns.size(); b++) {
 			auto *card = frame("card");
 			auto *grid = new QGridLayout(card);
-			grid->setContentsMargins(6, 5, 6, 5);
-			grid->setHorizontalSpacing(8);
+			grid->setContentsMargins(5, 4, 5, 4);
+			grid->setHorizontalSpacing(6);
 			grid->setVerticalSpacing(4);
 			grid->setColumnStretch(1, 1);
 			grid->setColumnStretch(2, 1);
@@ -132,17 +143,15 @@ void controllerPage(Dialog &s)
 			const int count = (int)btns[b].size();
 			for (int r = 0; r < count; r++) {
 				const QJsonObject a = btns[b][r].toObject();
-				auto *lead = label(r           ? QString::number(r + 1)
-						   : b < plain ? QString::number(b + 1)
-							       : QString::fromUtf8(hatArrows[(b - plain) % 4]),
-						   r ? "muted" : "badge");
-				auto *action = combo(actionIds, "Action.", a["type"].toString());
-				auto *target = new QComboBox;
+				auto *lead =
+					label(r ? QString::number(r + 1) : buttonName(b, plain), r ? "muted" : "badge");
+				auto *action = fluid(combo(actionIds, "Action.", a["type"].toString()));
+				auto *target = fluid(new QComboBox);
 				const bool last = r == count - 1;
 				auto *edit = iconButton(last ? icons::plus : icons::cross, last ? "" : "flat",
-							T(last ? "Settings.AddAction" : "Settings.RemoveAction"), 28,
+							T(last ? "Settings.AddAction" : "Settings.RemoveAction"), 24,
 							12, last ? "#e8eaf0" : "#9aa1b2");
-				lead->setFixedSize(28, 28);
+				lead->setFixedSize(leadWidth, 24);
 				lead->setAlignment(Qt::AlignCenter);
 				fillTarget(target, a);
 				auto write = [&, b, r, action, target] {
@@ -185,8 +194,8 @@ void controllerPage(Dialog &s)
 			setProp(cardFrames[b]->findChild<QLabel *>(), "on", b == i);
 		}
 		hot = i;
-		pressed->setText(
-			QString("<span style='color:#9db8ff'>%1</span>").arg(T("Settings.Pressed").arg(i + 1)));
+		pressed->setText(QString("<span style='color:#9db8ff'>%1</span>")
+					 .arg(T("Settings.Pressed").arg(buttonName(i, joy->plainButtons()))));
 		if (auto *area = cardFrames[i]->parentWidget()->parentWidget()->parentWidget())
 			static_cast<QScrollArea *>(area)->ensureWidgetVisible(cardFrames[i]);
 	};
@@ -195,14 +204,14 @@ void controllerPage(Dialog &s)
 	btnHeader->addStretch();
 	btnHeader->addWidget(pressed);
 	cards->setContentsMargins(0, 0, 6, 0);
-	cards->setSpacing(5);
-	ctlRight->setContentsMargins(16, 16, 10, 16);
-	ctlRight->setSpacing(10);
+	cards->setSpacing(4);
+	ctlRight->setContentsMargins(12, 14, 8, 12);
+	ctlRight->setSpacing(8);
 	ctlRight->addLayout(btnHeader);
 	ctlRight->addWidget(scrolled(cards), 1);
 	auto *ctlLeftBox = new QWidget;
 	ctlLeftBox->setLayout(ctlLeft);
-	ctlLeftBox->setFixedWidth(400);
+	ctlLeftBox->setFixedWidth(340);
 	ctlPage->setContentsMargins(0, 0, 0, 0);
 	ctlPage->setSpacing(0);
 	ctlPage->addWidget(ctlLeftBox);

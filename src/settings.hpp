@@ -78,7 +78,7 @@ inline const char *const statusDots[] = {"#6b7283", "#5fd38d", "#e0a050"};
 // Switch with a title and an explanatory second line
 struct Toggle : QCheckBox {
 	QString sub;
-	Toggle(const QString &text, const QString &subText) : QCheckBox(text), sub(subText) { setMinimumHeight(40); }
+	Toggle(const QString &text, const QString &subText) : QCheckBox(text), sub(subText) { setFixedHeight(40); }
 	bool hitButton(const QPoint &) const override { return true; }
 	void paintEvent(QPaintEvent *) override
 	{
@@ -117,6 +117,13 @@ struct Meter : QWidget {
 	}
 };
 
+// Sized by the layout's stretch alone, so long item text cannot widen the window
+template<class W> W *fluid(W *w)
+{
+	w->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	return w;
+}
+
 inline QComboBox *combo(const QStringList &ids, const QString &prefix, const QString &current)
 {
 	auto *c = new QComboBox;
@@ -132,10 +139,9 @@ inline QWidget *field(const QString &text, QWidget *w)
 	auto *box = new QWidget;
 	auto *v = new QVBoxLayout(box);
 	v->setContentsMargins(0, 0, 0, 0);
-	v->setSpacing(6);
+	v->setSpacing(4);
 	v->addWidget(label(text, "muted"));
-	v->addWidget(w);
-	w->setFixedHeight(34); // line edits, combos and spin boxes otherwise differ by a few pixels
+	v->addWidget(fluid(w));
 	return box;
 }
 

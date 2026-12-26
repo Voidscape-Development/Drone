@@ -24,11 +24,11 @@ void showSettings(QWidget *parent)
 	s.d.setObjectName("droneRoot");
 	s.d.setStyleSheet(styleSheet());
 	s.d.setWindowTitle(T("Settings.Title"));
-	s.d.resize(840, 620);
-	s.tabs->setContentsMargins(20, 14, 20, 0);
+	s.d.resize(800, 520);
+	s.tabs->setContentsMargins(16, 8, 16, 0);
 	s.tabs->setSpacing(4);
 	s.tabs->addWidget(label(T("Settings.Title"), "title"));
-	s.tabs->addSpacing(20);
+	s.tabs->addSpacing(16);
 	QObject::connect(s.group, &QButtonGroup::idClicked, s.pages, &QStackedWidget::setCurrentIndex);
 	camerasPage(s);
 	if (s.ok)

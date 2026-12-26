@@ -30,7 +30,7 @@ Joystick::Joystick(QObject *parent) : QObject(parent)
 	SDL_SetMainReady();
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-	if (!SDL_Init(SDL_INIT_JOYSTICK)) {
+	if (!SDL_Init(SDL_INIT_GAMEPAD)) {
 		blog(LOG_WARNING, "[drone] SDL joystick init failed: %s", SDL_GetError());
 		return;
 	}
@@ -55,6 +55,39 @@ Joystick::~Joystick()
 	if (joy)
 		SDL_CloseJoystick(joy);
 	SDL_Quit();
+}
+
+// Names a controller's inputs (A, LB, Left X) after what SDL's gamepad mapping binds them to
+static void nameInputs(SDL_Joystick *joy, QStringList &buttons, QStringList &axes)
+{
+	static const char *const face[] = {"", "A", "B", "X", "Y", "\u2715", "\u25cb", "\u25a1", "\u25b3"};
+	static const QStringList button = {"",   "",   "",   "",       "Back",   "Guide",  "Start", "LS",
+					   "RS", "LB", "RB", "\u2191", "\u2193", "\u2190", "\u2192"},
+				 axis = {"Left X", "Left Y", "Right X", "Right Y", "LT", "RT"};
+	const int plain = SDL_GetNumJoystickButtons(joy);
+	buttons = QStringList(plain + 4 * SDL_GetNumJoystickHats(joy));
+	axes = QStringList(SDL_GetNumJoystickAxes(joy));
+	SDL_Gamepad *pad = SDL_OpenGamepad(SDL_GetJoystickID(joy));
+	int n = 0;
+	SDL_GamepadBinding **map = pad ? SDL_GetGamepadBindings(pad, &n) : nullptr;
+	for (int i = 0; i < n; i++) {
+		const SDL_GamepadBinding &b = *map[i];
+		const bool isButton = b.output_type == SDL_GAMEPAD_BINDTYPE_BUTTON;
+		const QString name = !isButton ? axis.value(b.output.axis.axis)
+				     : b.output.button <= SDL_GAMEPAD_BUTTON_NORTH
+					     ? QString::fromUtf8(face[SDL_GetGamepadButtonLabel(pad, b.output.button)])
+					     : button.value(b.output.button);
+		QStringList &list = b.input_type == SDL_GAMEPAD_BINDTYPE_AXIS ? axes : buttons;
+		const int at = b.input_type == SDL_GAMEPAD_BINDTYPE_AXIS ? b.input.axis.axis
+			       : b.input_type == SDL_GAMEPAD_BINDTYPE_BUTTON
+				       ? b.input.button
+				       : plain + 4 * b.input.hat.hat +
+						 (int)qCountTrailingZeroBits((quint32)b.input.hat.hat_mask);
+		if (at >= 0 && at < list.size())
+			list[at] = name;
+	}
+	SDL_free(map);
+	SDL_CloseGamepad(pad); // the joystick itself stays open
 }
 
 QStringList Joystick::devices()
@@ -115,6 +148,7 @@ void Joystick::poll()
 		down.clear();
 		if (!joy)
 			return;
+		nameInputs(joy, buttonNames, axisNames);
 		timer.setInterval(activeInterval);
 		emit drone->changed();
 	}
