@@ -46,6 +46,19 @@ inline QStringList sourceNames()
 	return names;
 }
 
+// Everything a button can act on: inputs of any kind, then scenes
+inline QStringList allSources()
+{
+	QStringList names;
+	auto add = [](void *data, obs_source_t *s) {
+		static_cast<QStringList *>(data)->append(obs_source_get_name(s));
+		return true;
+	};
+	obs_enum_sources(add, &names);
+	obs_enum_scenes(add, &names);
+	return names;
+}
+
 inline QStringList sceneNames()
 {
 	QStringList names;
@@ -56,14 +69,16 @@ inline QStringList sceneNames()
 	return names;
 }
 
-// Hotkey name -> description
+// Hotkey name -> description. Only OBS's own and plugins' hotkeys: a source's are named alike for
+// every source, and the source actions cover them.
 inline QMap<QString, QString> hotkeys()
 {
 	QMap<QString, QString> keys;
 	obs_enum_hotkeys(
 		[](void *data, obs_hotkey_id, obs_hotkey_t *key) {
-			static_cast<QMap<QString, QString> *>(data)->insert(obs_hotkey_get_name(key),
-									    obs_hotkey_get_description(key));
+			if (obs_hotkey_get_registerer_type(key) == OBS_HOTKEY_REGISTERER_FRONTEND)
+				static_cast<QMap<QString, QString> *>(data)->insert(obs_hotkey_get_name(key),
+										    obs_hotkey_get_description(key));
 			return true;
 		},
 		&keys);
@@ -78,7 +93,7 @@ inline const char *const statusDots[] = {"#6b7283", "#5fd38d", "#e0a050"};
 // Switch with a title and an explanatory second line
 struct Toggle : QCheckBox {
 	QString sub;
-	Toggle(const QString &text, const QString &subText) : QCheckBox(text), sub(subText) { setMinimumHeight(40); }
+	Toggle(const QString &text, const QString &subText) : QCheckBox(text), sub(subText) { setFixedHeight(40); }
 	bool hitButton(const QPoint &) const override { return true; }
 	void paintEvent(QPaintEvent *) override
 	{
@@ -117,6 +132,13 @@ struct Meter : QWidget {
 	}
 };
 
+// Sized by the layout's stretch alone, so long item text cannot widen the window
+template<class W> W *fluid(W *w)
+{
+	w->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	return w;
+}
+
 inline QComboBox *combo(const QStringList &ids, const QString &prefix, const QString &current)
 {
 	auto *c = new QComboBox;
@@ -132,10 +154,9 @@ inline QWidget *field(const QString &text, QWidget *w)
 	auto *box = new QWidget;
 	auto *v = new QVBoxLayout(box);
 	v->setContentsMargins(0, 0, 0, 0);
-	v->setSpacing(6);
+	v->setSpacing(4);
 	v->addWidget(label(text, "muted"));
-	v->addWidget(w);
-	w->setFixedHeight(34); // line edits, combos and spin boxes otherwise differ by a few pixels
+	v->addWidget(fluid(w));
 	return box;
 }
 

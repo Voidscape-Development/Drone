@@ -46,10 +46,9 @@ void scenesPage(Dialog &s)
 	auto *addScene = new QPushButton(T("Settings.AddScene"));
 	sceneNote->setWordWrap(true);
 	sceneNote->setStyleSheet("color: #b4bbcb;");
-	addScene->setMinimumHeight(36);
 	sceneTop->setSpacing(12);
 	sceneTop->addWidget(sceneNote, 1);
-	sceneTop->addWidget(addScene);
+	sceneTop->addWidget(addScene, 0, Qt::AlignVCenter);
 	std::function<void()> buildScenes = [&] {
 		clear(sceneCards);
 		auto later = [&] {
@@ -61,9 +60,9 @@ void scenesPage(Dialog &s)
 			auto *head = new QHBoxLayout;
 			auto *addMove = new QPushButton(T("Settings.AddMove"));
 			const QString scene = moves[s].first;
-			v->setContentsMargins(12, 10, 12, 10);
-			v->setSpacing(6);
-			addMove->setStyleSheet("min-height: 28px; font-size: 12px;");
+			v->setContentsMargins(10, 8, 10, 8);
+			v->setSpacing(5);
+			addMove->setStyleSheet("min-height: 24px; font-size: 12px;");
 			head->setSpacing(10);
 			head->addWidget(label(QString("<b style='font-size:14px'>%1</b>").arg(scene.toHtmlEscaped())));
 			if (scene == programName)
@@ -87,10 +86,10 @@ void scenesPage(Dialog &s)
 			for (int r = 0; r < moves[s].second.size(); r++) {
 				const QJsonObject m = moves[s].second[r].toObject();
 				auto *line = new QHBoxLayout;
-				auto *camera = new QComboBox, *preset = new QComboBox;
+				auto *camera = fluid(new QComboBox), *preset = fluid(new QComboBox);
 				auto *arrow = new QLabel;
 				auto *del =
-					iconButton(icons::cross, "flat", T("Settings.RemoveMove"), 28, 12, "#9aa1b2");
+					iconButton(icons::cross, "flat", T("Settings.RemoveMove"), 24, 12, "#9aa1b2");
 				QJsonObject camCfg;
 				for (const QJsonValue c : std::as_const(cams)) {
 					camera->addItem(c["name"].toString());
@@ -135,8 +134,9 @@ void scenesPage(Dialog &s)
 		for (const QString &s : scenes)
 			if (std::none_of(moves.begin(), moves.end(), [&](const SceneMoves &m) { return m.first == s; }))
 				menu.addAction(s);
-		QAction *picked = cams.isEmpty() || menu.isEmpty() ? nullptr
-								   : menu.exec(addScene->mapToGlobal(QPoint(0, 36)));
+		QAction *picked = cams.isEmpty() || menu.isEmpty()
+					  ? nullptr
+					  : menu.exec(addScene->mapToGlobal(QPoint(0, addScene->height())));
 		if (!picked)
 			return;
 		QJsonObject move;
@@ -153,9 +153,9 @@ void scenesPage(Dialog &s)
 	});
 	buildScenes();
 	sceneCards->setContentsMargins(0, 0, 6, 0);
-	sceneCards->setSpacing(10);
-	scenePage->setContentsMargins(20, 16, 14, 12);
-	scenePage->setSpacing(10);
+	sceneCards->setSpacing(8);
+	scenePage->setContentsMargins(16, 12, 10, 10);
+	scenePage->setSpacing(8);
 	scenePage->addLayout(sceneTop);
 	scenePage->addWidget(scrolled(sceneCards), 1);
 	scenePage->addWidget(label(
@@ -168,10 +168,10 @@ void scenesPage(Dialog &s)
 	root->setSpacing(0);
 	auto *footer = new QHBoxLayout;
 	auto *cancel = new QPushButton(T("Dock.Cancel")), *save = new QPushButton(T("Settings.Save"));
-	cancel->setStyleSheet("min-height: 36px; padding: 0 16px;");
+	cancel->setStyleSheet("min-height: 30px; padding: 0 16px;");
 	save->setProperty("kind", "primary");
 	save->setDefault(true);
-	footer->setContentsMargins(20, 12, 20, 12);
+	footer->setContentsMargins(16, 10, 16, 10);
 	footer->setSpacing(8);
 	footer->addStretch();
 	footer->addWidget(cancel);
@@ -185,6 +185,9 @@ void scenesPage(Dialog &s)
 	root->addWidget(line());
 	root->addLayout(footer);
 
+	// Fields hidden before the first show leave stale size caches that open the dialog too wide
+	for (QLayout *l : d.findChildren<QLayout *>())
+		l->invalidate();
 	s.ok = d.exec() == QDialog::Accepted;
 	if (!s.ok)
 		return;

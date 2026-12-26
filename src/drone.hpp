@@ -59,11 +59,15 @@ Camera *createVisca(const QJsonObject &cfg, QObject *parent);
 Camera *createOnvif(const QJsonObject &cfg, QObject *parent);
 
 inline const QStringList cameraTypes = {"visca-udp", "visca-udp-raw", "visca-tcp", "visca-serial", "onvif"};
-inline const QStringList actionIds = {"none",          "preset_recall", "preset_save", "camera_next", "camera_prev",
-				      "camera_select", "pan_left",      "pan_right",   "tilt_up",     "tilt_down",
-				      "zoom_in",       "zoom_out",      "focus_near",  "focus_far",   "af_toggle",
-				      "one_push",      "speed_up",      "speed_down",  "home",        "scene",
-				      "transition",    "obs_hotkey"};
+// Button actions by category. PTZ ones after the first three take no argument and get an OBS hotkey.
+// An action is {type, num, cam, text, filter, mode}; mode is 0 toggle, 1 on, 2 off.
+inline const QStringList ptzActions = {"preset_recall", "preset_save", "camera_select", "camera_next", "camera_prev",
+				       "pan_left",      "pan_right",   "tilt_up",       "tilt_down",   "zoom_in",
+				       "zoom_out",      "focus_near",  "focus_far",     "af_toggle",   "one_push",
+				       "speed_up",      "speed_down",  "home"};
+inline const QStringList obsActions = {"scene", "transition", "stream",      "record",    "record_pause",
+				       "vcam",  "studio",     "replay_save", "obs_hotkey"};
+inline const QStringList sourceActions = {"source_visible", "source_mute", "source_media", "filter"};
 inline const QStringList axisFuncs = {"none", "pan", "tilt", "zoom", "focus"};
 
 class Joystick : public QObject {
@@ -83,7 +87,8 @@ class Joystick : public QObject {
 	void poll();
 
 public:
-	std::function<void(int)> onButton; // settings dialog hook
+	std::function<void(int)> onButton;  // settings dialog hook
+	QStringList buttonNames, axisNames; // per index, from the gamepad mapping; empty where it has none
 	Joystick(QObject *parent);
 	void configure(const QJsonObject &cfg);
 	~Joystick();
@@ -126,7 +131,7 @@ public:
 	void move(double p, double t);
 	void zoom(double v);
 	void focus(double v);
-	void preset(int n, bool save);
+	void preset(int n, bool save, Camera *c = nullptr); // the selected camera unless one is given
 	void sceneEvent(bool preview);
 	void load();
 	void save();

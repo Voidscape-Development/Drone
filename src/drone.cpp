@@ -34,9 +34,8 @@ Drone::Drone() : joystick(new Joystick(this))
 {
 	// Hotkeys cover every argument-less action plus the first nine preset recalls
 	QList<QJsonObject> actions;
-	for (const QString &id : actionIds.mid(3))
-		if (id != "camera_select" && id != "scene" && id != "obs_hotkey")
-			actions << QJsonObject{{"type", id}};
+	for (const QString &id : ptzActions.mid(3) + QStringList{"transition"})
+		actions << QJsonObject{{"type", id}};
 	for (int i = 1; i <= 9; i++)
 		actions << QJsonObject{{"type", "preset_recall"}, {"num", i}};
 	hotkeys.reserve(actions.size());
@@ -124,9 +123,9 @@ void Drone::focus(double v)
 		c->focus(v);
 }
 
-void Drone::preset(int n, bool save)
+void Drone::preset(int n, bool save, Camera *c)
 {
-	Camera *c = cam();
+	c = c ? c : cam();
 	if (!c || (!save && locked(c)))
 		return;
 	c->preset(n, save);
@@ -137,8 +136,11 @@ void Drone::preset(int n, bool save)
 void Drone::run(const QJsonObject &a, bool down)
 {
 	const QString t = a["type"].toString(), text = a["text"].toString();
-	const int n = a["num"].toInt(1);
+	const int n = a["num"].toInt(1), mode = a["mode"].toInt();
 	Camera *c = cam();
+	auto want = [&](bool now) { // the state a toggle / on / off action asks for
+		return mode ? mode == 1 : !now;
+	};
 	auto dir = [&](double &axis, double v) {
 		axis = down ? v : 0;
 		move(pan * speed, tilt * speed);
@@ -177,7 +179,7 @@ void Drone::run(const QJsonObject &a, bool down)
 	} else if (!down)
 		return;
 	else if (t == "preset_recall" || t == "preset_save")
-		preset(n, t == "preset_save");
+		preset(n, t == "preset_save", cameras.value(a["cam"].toInt() - 1));
 	else if (t == "camera_next" || t == "camera_prev")
 		select(current + (t == "camera_next" ? 1 : -1));
 	else if (t == "camera_select" && n >= 1 && n <= cameras.size())
@@ -188,7 +190,43 @@ void Drone::run(const QJsonObject &a, bool down)
 		setSpeed(-0.1);
 	else if (t == "transition")
 		obs_frontend_preview_program_trigger_transition();
-	else if (t == "scene") {
+	else if (t == "stream")
+		obs_frontend_streaming_active() ? obs_frontend_streaming_stop() : obs_frontend_streaming_start();
+	else if (t == "record")
+		obs_frontend_recording_active() ? obs_frontend_recording_stop() : obs_frontend_recording_start();
+	else if (t == "record_pause")
+		obs_frontend_recording_pause(!obs_frontend_recording_paused());
+	else if (t == "vcam")
+		obs_frontend_virtualcam_active() ? obs_frontend_stop_virtualcam() : obs_frontend_start_virtualcam();
+	else if (t == "studio")
+		obs_frontend_set_preview_program_mode(!obs_frontend_preview_program_mode_active());
+	else if (t == "replay_save")
+		obs_frontend_replay_buffer_save();
+	else if (sourceActions.contains(t)) {
+		OBSSourceAutoRelease s = obs_get_source_by_name(qUtf8Printable(text));
+		if (!s)
+			return;
+		if (t == "source_mute")
+			obs_source_set_muted(s, want(obs_source_muted(s)));
+		else if (t == "source_media" && mode)
+			mode == 1 ? obs_source_media_restart(s) : obs_source_media_stop(s);
+		else if (t == "source_media")
+			obs_source_media_play_pause(s, obs_source_media_get_state(s) == OBS_MEDIA_STATE_PLAYING);
+		else if (t == "filter") {
+			OBSSourceAutoRelease f =
+				obs_source_get_filter_by_name(s, qUtf8Printable(a["filter"].toString()));
+			if (f)
+				obs_source_set_enabled(f, want(obs_source_enabled(f)));
+		} else { // visibility, in the scene being worked on
+			OBSSourceAutoRelease scene = obs_frontend_preview_program_mode_active()
+							     ? obs_frontend_get_current_preview_scene()
+							     : obs_frontend_get_current_scene();
+			obs_sceneitem_t *item =
+				obs_scene_find_source_recursive(obs_scene_from_source(scene), obs_source_get_name(s));
+			if (item)
+				obs_sceneitem_set_visible(item, want(obs_sceneitem_visible(item)));
+		}
+	} else if (t == "scene") {
 		OBSSourceAutoRelease s = obs_get_source_by_name(qUtf8Printable(text));
 		if (s && obs_frontend_preview_program_mode_active())
 			obs_frontend_set_current_preview_scene(s);

@@ -67,17 +67,17 @@ void camerasPage(Dialog &s)
 	row3->setContentsMargins(0, 0, 0, 0);
 	auto *authRow = new QWidget;
 	authRow->setLayout(row3);
-	form->setContentsMargins(20, 18, 20, 18);
-	form->setSpacing(14);
+	form->setContentsMargins(16, 14, 16, 14);
+	form->setSpacing(10);
 	for (QLayout *l : {row1, row2, row3})
-		l->setSpacing(12);
+		l->setSpacing(10);
 	form->addLayout(row1);
 	form->addLayout(row2);
 	form->addWidget(authRow);
 	form->addWidget(result);
 	form->addWidget(line());
 	auto *row4 = new QHBoxLayout;
-	row4->setSpacing(12);
+	row4->setSpacing(10);
 	row4->addWidget(field(T("Camera.Source"), source), 3);
 	row4->addWidget(field(T("Camera.Presets"), presetN), 1);
 	form->addLayout(row4);
@@ -98,7 +98,7 @@ void camerasPage(Dialog &s)
 		for (int i = 0; i < cams.size(); i++) {
 			const QJsonObject c = cams[i].toObject();
 			const bool isSerial = c["type"] == "visca-serial";
-			auto *b = tileButton(52);
+			auto *b = tileButton(46);
 			auto *top = tileRow(b), *sub = tileRow(b);
 			dot(top, statusDots[status[i]]);
 			part(top, c["name"].toString(), "font-weight: 700;", true);
@@ -216,7 +216,6 @@ void camerasPage(Dialog &s)
 		loadForm();
 	});
 	auto *add = new QPushButton(T("Settings.AddCamera"));
-	add->setMinimumHeight(40);
 	QObject::connect(add, &QPushButton::clicked, &d, [&] {
 		cams << QJsonObject{{"name", T("Camera.Default").arg(cams.size() + 1)},
 				    {"type", "visca-udp"},
@@ -228,13 +227,13 @@ void camerasPage(Dialog &s)
 		name->setFocus();
 		name->selectAll();
 	});
-	camSide->setContentsMargins(14, 14, 14, 14);
+	camSide->setContentsMargins(10, 10, 10, 10);
 	camSide->setSpacing(4);
 	camSide->addLayout(camList, 1);
 	camSide->addWidget(add);
 	auto *camSideBox = new QWidget;
 	camSideBox->setLayout(camSide);
-	camSideBox->setFixedWidth(250);
+	camSideBox->setFixedWidth(210);
 	camPage->setContentsMargins(0, 0, 0, 0);
 	camPage->setSpacing(0);
 	camPage->addWidget(camSideBox);
