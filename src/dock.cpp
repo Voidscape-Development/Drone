@@ -73,6 +73,14 @@ QString styleSheet()
 #droneRoot QPushButton[kind="flat"]:hover { background: #3a3f4c; }
 #droneRoot QPushButton[kind="flat"][on="false"] { border: 1.5px solid transparent; }
 #droneRoot QPushButton[kind="flat"][on="true"] { background: #2b3350; border: 1.5px solid #5b8cff; }
+#droneRoot QPushButton[kind="pick"] { background: #262932; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0;
+	min-height: 0; }
+#droneRoot QPushButton[kind="pick"]:hover { background: #2e323d; }
+#droneRoot QMenu { background: #262932; color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 4px; }
+#droneRoot QMenu::item { background: transparent; padding: 5px 24px 5px 12px; border-radius: 6px; }
+#droneRoot QMenu::item:selected { background: #2b3350; }
+#droneRoot QMenu::item:disabled { color: #6b7283; }
+#droneRoot QMenu::separator { height: 1px; background: #3a3f4c; margin: 4px 6px; }
 #droneRoot QPushButton[kind="toggle"] { border-radius: 10px; padding: 0; min-height: 0; }
 #droneRoot QPushButton[kind="toggle"][on="true"] { background: #2b3350; }
 #droneRoot QPushButton[kind="rocker"] { background: transparent; border-radius: 0; padding: 0; min-height: 50px; }

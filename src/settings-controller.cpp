@@ -19,6 +19,123 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "settings.hpp"
 #include <QTimer>
 
+static const struct {
+	const char *name, *color;
+} categories[] = {{"Category.ptz", "#9db8ff"}, {"Category.obs", "#8fe3b1"}, {"Category.source", "#f0b46a"}};
+
+// An action as its row shows it: category (-1 for none yet) and a one-line summary
+struct Described {
+	int category;
+	QString text;
+};
+static Described describe(const QJsonObject &a, const QJsonArray &cams, const QMap<QString, QString> &keys)
+{
+	const QString t = a["type"].toString(), name = T("Action." + t), text = a["text"].toString();
+	const int n = a["num"].toInt(1), cam = a["cam"].toInt();
+	auto join = [](QStringList parts) {
+		parts.removeAll("");
+		return parts.join(" \u00b7 ");
+	};
+	if (t.startsWith("preset_")) { // without a camera, whichever one is selected when the button is pressed
+		const QJsonObject cfg = cam ? cams.at(cam - 1).toObject() : QJsonObject();
+		return {0,
+			join({name + QString(" %1").arg(n), cfg["presets"][n - 1].toString(), cfg["name"].toString()})};
+	}
+	if (t == "camera_select")
+		return {0, join({name, cams.at(n - 1)["name"].toString()})};
+	if (ptzActions.contains(t))
+		return {0, name};
+	if (obsActions.contains(t))
+		return {1, join({name, t == "obs_hotkey" ? keys.value(text, text) : text})};
+	if (sourceActions.contains(t))
+		return {2,
+			join({text, a["filter"].toString(), T(QString("Mode.%1.%2").arg(t).arg(a["mode"].toInt()))})};
+	return {-1, T("Settings.ChooseAction")};
+}
+
+// Cascading picker: category, action, then its target, so any action is a single click
+static void pickAction(QPushButton *from, const QJsonArray &cams, const QStringList &scenes,
+		       const QMap<QString, QString> &keys, const std::function<void(const QJsonObject &)> &done)
+{
+	QMenu menu(from);
+	auto add = [&](QMenu *m, const QString &text, const QJsonObject &a) {
+		QObject::connect(m->addAction(text), &QAction::triggered, from, [=] { done(a); });
+	};
+	auto addAll = [&](QMenu *m, const QStringList &types) {
+		for (const QString &t : types)
+			add(m, T("Action." + t), {{"type", t}});
+	};
+	auto addModes = [&](QMenu *m, QJsonObject a) { // toggle / on / off
+		for (int mode = 0; mode < 3; mode++) {
+			a["mode"] = mode;
+			add(m, T(QString("Mode.%1.%2").arg(a["type"].toString()).arg(mode)), a);
+		}
+	};
+
+	QMenu *ptz = menu.addMenu(T("Menu.ptz"));
+	int most = 9;
+	for (const QJsonValue c : cams)
+		most = std::max(most, presetCount(c.toObject()));
+	for (const QString &t : ptzActions.mid(0, 2)) {
+		QMenu *m = ptz->addMenu(T("Action." + t));
+		for (int c = 0; c <= cams.size(); c++) { // 0: whichever camera is selected at the time
+			const QJsonObject cfg = c ? cams.at(c - 1).toObject() : QJsonObject();
+			QMenu *presets = m->addMenu(c ? cfg["name"].toString() : T("Settings.SelectedCamera"));
+			for (int n = 1; n <= (c ? presetCount(cfg) : most); n++)
+				add(presets, presetLabel(cfg, n), {{"type", t}, {"num", n}, {"cam", c}});
+		}
+	}
+	QMenu *select = ptz->addMenu(T("Action.camera_select"));
+	addAll(select, ptzActions.mid(3, 2));
+	select->addSeparator();
+	for (int c = 1; c <= cams.size(); c++)
+		add(select, cams.at(c - 1)["name"].toString(), {{"type", "camera_select"}, {"num", c}});
+	ptz->addSeparator();
+	addAll(ptz, ptzActions.mid(5));
+
+	QMenu *obs = menu.addMenu(T("Menu.obs"));
+	QMenu *scene = obs->addMenu(T("Action.scene")), *hotkey = obs->addMenu(T("Action.obs_hotkey"));
+	for (const QString &s : scenes)
+		add(scene, s, {{"type", "scene"}, {"text", s}});
+	for (auto k = keys.begin(); k != keys.end(); ++k)
+		if (!k.key().startsWith("Drone.")) // the plugin's own are in the PTZ menu
+			add(hotkey, k.value().isEmpty() ? k.key() : k.value(),
+			    {{"type", "obs_hotkey"}, {"text", k.key()}});
+	obs->addSeparator();
+	addAll(obs, obsActions.mid(1, 7));
+
+	QMenu *sources = menu.addMenu(T("Menu.source"));
+	for (const QString &name : allSources()) {
+		OBSSourceAutoRelease s = obs_get_source_by_name(qUtf8Printable(name));
+		const uint32_t flags = obs_source_get_output_flags(s);
+		const struct {
+			const char *type;
+			uint32_t flag;
+		} kinds[] = {{"source_visible", OBS_SOURCE_VIDEO},
+			     {"source_mute", OBS_SOURCE_AUDIO},
+			     {"source_media", OBS_SOURCE_CONTROLLABLE_MEDIA}};
+		QMenu *m = sources->addMenu(name);
+		QStringList filters;
+		for (const auto &k : kinds)
+			if (flags & k.flag) {
+				addModes(m, {{"type", k.type}, {"text", name}});
+				m->addSeparator();
+			}
+		obs_source_enum_filters(
+			s,
+			[](obs_source_t *, obs_source_t *filter, void *data) {
+				static_cast<QStringList *>(data)->append(obs_source_get_name(filter));
+			},
+			&filters);
+		for (const QString &f : std::as_const(filters))
+			addModes(m->addMenu(T("Settings.Filter").arg(f)),
+				 {{"type", "filter"}, {"text", name}, {"filter", f}});
+	}
+	for (QMenu *m : menu.findChildren<QMenu *>())
+		m->setEnabled(!m->isEmpty());
+	menu.exec(from->mapToGlobal(QPoint(0, from->height() + 2)));
+}
+
 void controllerPage(Dialog &s)
 {
 	QDialog &d = s.d;
@@ -103,28 +220,6 @@ void controllerPage(Dialog &s)
 		       : b < plain     ? QString::number(b + 1)
 				       : QString::fromUtf8(hatArrows[(b - plain) % 4]);
 	};
-	auto fillTarget = [&](QComboBox *target, const QJsonObject &a) {
-		const QString t = a["type"].toString();
-		target->clear();
-		if (t == "preset_recall" || t == "preset_save")
-			for (int n = 1; n <= maxPresets; n++) // applies to whichever camera is selected
-				target->addItem(presetLabel(drone->cam() ? drone->cam()->cfg : QJsonObject(), n), n);
-		else if (t == "camera_select")
-			for (int n = 1; n <= cams.size(); n++)
-				target->addItem(cams.at(n - 1)["name"].toString(), n);
-		else if (t == "scene")
-			for (const QString &s : scenes)
-				target->addItem(T("Settings.SceneTarget").arg(s), s);
-		else if (t == "obs_hotkey")
-			for (auto k = keys.begin(); k != keys.end(); ++k)
-				target->addItem(k.value().isEmpty() ? k.key() : k.value(), k.key());
-		target->setEnabled(target->count());
-		if (!target->count())
-			target->addItem(T("Settings.NoTarget"));
-		const QVariant want = t == "scene" || t == "obs_hotkey" ? QVariant(a["text"].toString())
-									: QVariant(a["num"].toInt(1));
-		target->setCurrentIndex(std::max(0, target->findData(want)));
-	};
 	buildCards = [&] {
 		clear(cards);
 		cardFrames.clear();
@@ -137,7 +232,6 @@ void controllerPage(Dialog &s)
 			grid->setHorizontalSpacing(6);
 			grid->setVerticalSpacing(4);
 			grid->setColumnStretch(1, 1);
-			grid->setColumnStretch(2, 1);
 			if (btns[b].isEmpty())
 				btns[b] << QJsonObject{{"type", "none"}};
 			const int count = (int)btns[b].size();
@@ -145,28 +239,29 @@ void controllerPage(Dialog &s)
 				const QJsonObject a = btns[b][r].toObject();
 				auto *lead =
 					label(r ? QString::number(r + 1) : buttonName(b, plain), r ? "muted" : "badge");
-				auto *action = fluid(combo(actionIds, "Action.", a["type"].toString()));
-				auto *target = fluid(new QComboBox);
+				const Described text = describe(a, cams, keys);
 				const bool last = r == count - 1;
+				auto *pick = tileButton(26);
+				auto *row = tileRow(pick);
 				auto *edit = iconButton(last ? icons::plus : icons::cross, last ? "" : "flat",
 							T(last ? "Settings.AddAction" : "Settings.RemoveAction"), 24,
 							12, last ? "#e8eaf0" : "#9aa1b2");
 				lead->setFixedSize(leadWidth, 24);
 				lead->setAlignment(Qt::AlignCenter);
-				fillTarget(target, a);
-				auto write = [&, b, r, action, target] {
-					const QVariant v = target->currentData();
-					btns[b][r] = QJsonObject{
-						{"type", action->currentData().toString()},
-						{"num", v.typeId() == QMetaType::Int ? v.toInt() : 1},
-						{"text", v.typeId() == QMetaType::QString ? v.toString() : ""}};
-				};
-				QObject::connect(action, &QComboBox::activated, &d, [&, b, r, action, target, write] {
-					btns[b][r] = QJsonObject{{"type", action->currentData().toString()}};
-					fillTarget(target, btns[b][r].toObject());
-					write();
+				pick->setProperty("kind", "pick");
+				if (text.category >= 0)
+					part(row, T(categories[text.category].name),
+					     QString("font-size: 10px; font-weight: 700; color: %1;")
+						     .arg(categories[text.category].color))
+						->setFixedWidth(46);
+				part(row, text.text, text.category < 0 ? "color: #9aa1b2;" : "", true);
+				part(row, "\u25be", "color: #9aa1b2;");
+				QObject::connect(pick, &QPushButton::clicked, &d, [&, b, r, pick] {
+					pickAction(pick, cams, scenes, keys, [&, b, r](const QJsonObject &chosen) {
+						btns[b][r] = chosen;
+						QTimer::singleShot(0, &d, buildCards);
+					});
 				});
-				QObject::connect(target, &QComboBox::activated, &d, write);
 				QObject::connect(edit, &QPushButton::clicked, &d, [&, b, r, last] {
 					if (last)
 						btns[b] << QJsonObject{{"type", "none"}};
@@ -175,9 +270,8 @@ void controllerPage(Dialog &s)
 					QTimer::singleShot(0, &d, buildCards); // rebuild after this click returns
 				});
 				grid->addWidget(lead, r, 0);
-				grid->addWidget(action, r, 1);
-				grid->addWidget(target, r, 2);
-				grid->addWidget(edit, r, 3);
+				grid->addWidget(pick, r, 1);
+				grid->addWidget(edit, r, 2);
 			}
 			setProp(card, "on", b == hot);
 			cards->addWidget(card);
