@@ -350,11 +350,15 @@ void controllerPage(Dialog &s)
 				lead->setFixedSize(leadWidth, 24);
 				lead->setAlignment(Qt::AlignCenter);
 				pick->setProperty("kind", "pick");
-				if (text.category >= 0)
-					part(row, T(categories[text.category].name),
-					     QString("font-size: 10px; font-weight: 700; color: %1;")
-						     .arg(categories[text.category].color))
-						->setFixedWidth(46);
+				if (text.category >=
+				    0) { // small capitals sit high when centred by their box: push down
+					auto *tag = part(
+						row, T(categories[text.category].name),
+						QString("font-size: 10px; font-weight: 700; color: %1; padding-top: 2px;")
+							.arg(categories[text.category].color));
+					tag->setFixedWidth(46);
+					tag->setIndent(0); // padding would otherwise add the frame's automatic indent
+				}
 				part(row, text.text, text.category < 0 ? "color: #9aa1b2;" : "", true);
 				part(row, "\u25be", "color: #9aa1b2;");
 				QObject::connect(pick, &QPushButton::clicked, &d, [&, b, r] {
