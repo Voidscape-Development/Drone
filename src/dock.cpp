@@ -79,8 +79,12 @@ QString styleSheet()
 #droneRoot QMenu { background: #262932; color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 4px; }
 #droneRoot QMenu::item { background: transparent; padding: 5px 24px 5px 12px; border-radius: 6px; }
 #droneRoot QMenu::item:selected { background: #2b3350; }
-#droneRoot QMenu::item:disabled { color: #6b7283; }
-#droneRoot QMenu::separator { height: 1px; background: #3a3f4c; margin: 4px 6px; }
+#droneRoot QListWidget { background: #20232b; color: #e8eaf0; border: none; border-radius: 10px; padding: 4px;
+	outline: none; }
+#droneRoot QListWidget::item { padding: 5px 8px; border: 1.5px solid transparent; border-radius: 6px; }
+#droneRoot QListWidget::item:hover { background: #2e323d; }
+#droneRoot QListWidget::item:selected { background: #2b3350; border: 1.5px solid #5b8cff; color: #e8eaf0; }
+#droneRoot QListWidget::item:disabled { background: transparent; color: #9aa1b2; font-size: 11px; font-weight: 600; }
 #droneRoot QPushButton[kind="toggle"] { border-radius: 10px; padding: 0; min-height: 0; }
 #droneRoot QPushButton[kind="toggle"][on="true"] { background: #2b3350; }
 #droneRoot QPushButton[kind="rocker"] { background: transparent; border-radius: 0; padding: 0; min-height: 50px; }
@@ -111,7 +115,19 @@ QString styleSheet()
 	color: #e8eaf0; border: 1px solid #3a3f4c; border-radius: 8px; padding: 0 8px; min-height: 26px; max-height: 26px; }
 #droneRoot QComboBox:disabled { color: #9aa1b2; }
 #droneRoot QComboBox::drop-down { border: none; width: 22px; }
-#droneRoot QAbstractSpinBox::up-button, #droneRoot QAbstractSpinBox::down-button { width: 0; border: none; }
+/* The steppers are laid out here in full: a theme's own sizes for them end up clipped by the rounded border */
+#droneRoot QAbstractSpinBox { padding-right: 24px; }
+#droneRoot QAbstractSpinBox::up-button, #droneRoot QAbstractSpinBox::down-button { subcontrol-origin: border;
+	width: 20px; height: 13px; margin: 0 1px; border: none; border-left: 1px solid #3a3f4c; border-radius: 0;
+	background: transparent; }
+#droneRoot QAbstractSpinBox::up-button { subcontrol-position: top right; margin-top: 1px; border-top-right-radius: 7px; }
+#droneRoot QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 1px;
+	border-bottom-right-radius: 7px; }
+#droneRoot QAbstractSpinBox::up-button:hover, #droneRoot QAbstractSpinBox::down-button:hover { background: #3a3f4c; }
+#droneRoot QAbstractSpinBox::up-arrow, #droneRoot QAbstractSpinBox::down-arrow { width: 8px; height: 8px; margin: 0;
+	padding: 0; }
+#droneRoot QAbstractSpinBox::up-arrow { image: url(:/drone/up.svg); }
+#droneRoot QAbstractSpinBox::down-arrow { image: url(:/drone/down.svg); }
 #droneRoot QSlider { background: transparent; min-height: 20px; }
 #droneRoot QSlider::groove:horizontal { height: 6px; background: #2e323d; border-radius: 3px; }
 #droneRoot QSlider::sub-page:horizontal { background: #5b8cff; border-radius: 3px; }

@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/drone">
+    <file>up.svg</file>
+    <file>down.svg</file>
+  </qresource>
+</RCC>

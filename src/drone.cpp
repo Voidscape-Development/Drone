@@ -162,15 +162,23 @@ void Drone::run(const QJsonObject &a, bool down)
 		zoom(down ? (t == "zoom_in" ? zoomSpeed : -zoomSpeed) : 0);
 	else if (t == "focus_far" || t == "focus_near")
 		focus(down ? (t == "focus_far" ? zoomSpeed : -zoomSpeed) : 0);
-	else if (t == "obs_hotkey") {
+	else if (t == "obs_hotkey" || t == "source_hotkey") {
+		// A source's hotkeys are named alike for every source, so those also match on their owner
+		OBSSourceAutoRelease s = t == "source_hotkey" ? obs_get_source_by_name(qUtf8Printable(text)) : nullptr;
 		struct Ctx {
 			QByteArray name;
+			obs_source_t *owner;
 			bool down;
-		} ctx{text.toUtf8(), down};
+		} ctx{(s ? a["key"].toString() : text).toUtf8(), s, down};
+		if (t == "source_hotkey" && !s)
+			return;
 		obs_enum_hotkeys(
 			[](void *data, obs_hotkey_id id, obs_hotkey_t *key) {
 				auto *x = static_cast<Ctx *>(data);
-				if (x->name != obs_hotkey_get_name(key))
+				auto *by = static_cast<obs_weak_source_t *>(obs_hotkey_get_registerer(key));
+				if (x->name != obs_hotkey_get_name(key) ||
+				    (x->owner && (obs_hotkey_get_registerer_type(key) != OBS_HOTKEY_REGISTERER_SOURCE ||
+						  !obs_weak_source_references_source(by, x->owner))))
 					return true;
 				obs_hotkey_trigger_routed_callback(id, x->down);
 				return false;

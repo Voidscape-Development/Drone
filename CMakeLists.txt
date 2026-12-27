@@ -94,6 +94,7 @@ target_sources(
     src/joystick.cpp
     src/visca.cpp
     src/onvif.cpp
+    src/drone.qrc
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
