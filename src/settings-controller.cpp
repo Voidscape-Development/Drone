@@ -48,63 +48,79 @@ static Described describe(const QJsonObject &a, const QJsonArray &cams, const QM
 	if (obsActions.contains(t))
 		return {1, join({name, t == "obs_hotkey" ? keys.value(text, text) : text})};
 	if (sourceActions.contains(t))
-		return {2,
-			join({text, a["filter"].toString(), T(QString("Mode.%1.%2").arg(t).arg(a["mode"].toInt()))})};
+		return {2, join({text, a["filter"].toString(),
+				 t == "source_hotkey" ? a["label"].toString()
+						      : T(QString("Mode.%1.%2").arg(t).arg(a["mode"].toInt()))})};
 	return {-1, T("Settings.ChooseAction")};
 }
 
-// Cascading picker: category, action, then its target, so any action is a single click
-static void pickAction(QPushButton *from, const QJsonArray &cams, const QStringList &scenes,
-		       const QMap<QString, QString> &keys, const std::function<void(const QJsonObject &)> &done)
+// The action dialog's lists: an entry on the left holds the options shown on the right. An option
+// without an action is a heading.
+struct Option {
+	QString name;
+	QJsonObject action;
+};
+struct Entry {
+	QString name;
+	QList<Option> options;
+};
+
+// Three tabs, each a list of things to act on and what can be done with the chosen one. Opens on
+// the given action and returns whether another was picked.
+static bool pickAction(QWidget *parent, const QJsonArray &cams, const QStringList &scenes,
+		       const QMap<QString, QString> &keys, QJsonObject &action)
 {
-	QMenu menu(from);
-	auto add = [&](QMenu *m, const QString &text, const QJsonObject &a) {
-		QObject::connect(m->addAction(text), &QAction::triggered, from, [=] { done(a); });
-	};
-	auto addAll = [&](QMenu *m, const QStringList &types) {
+	QList<Entry> tabs[3];
+	auto addAll = [](Entry &e, const QStringList &types) {
 		for (const QString &t : types)
-			add(m, T("Action." + t), {{"type", t}});
+			e.options << Option{T("Action." + t), {{"type", t}}};
 	};
-	auto addModes = [&](QMenu *m, QJsonObject a) { // toggle / on / off
+	auto addModes = [](Entry &e, QJsonObject a) { // toggle / on / off
 		for (int mode = 0; mode < 3; mode++) {
 			a["mode"] = mode;
-			add(m, T(QString("Mode.%1.%2").arg(a["type"].toString()).arg(mode)), a);
+			e.options << Option{T(QString("Mode.%1.%2").arg(a["type"].toString()).arg(mode)), a};
 		}
 	};
+	auto addKeys = [](Entry &e, const QMap<QString, QString> &keys, QJsonObject a, const char *name) {
+		QList<Option> found;
+		for (auto k = keys.begin(); k != keys.end(); ++k) {
+			const QString label = k.value().isEmpty() ? k.key() : k.value();
+			a[name] = k.key();
+			if (a.contains("key"))
+				a["label"] = label;
+			if (!k.key().startsWith("Drone.")) // the plugin's own are on the PTZ tab
+				found << Option{label, a};
+		}
+		std::sort(found.begin(), found.end(),
+			  [](const Option &x, const Option &y) { return naturalOrder()(x.name, y.name); });
+		e.options << found;
+	};
 
-	QMenu *ptz = menu.addMenu(T("Menu.ptz"));
 	int most = 9;
 	for (const QJsonValue c : cams)
 		most = std::max(most, presetCount(c.toObject()));
-	for (const QString &t : ptzActions.mid(0, 2)) {
-		QMenu *m = ptz->addMenu(T("Action." + t));
-		for (int c = 0; c <= cams.size(); c++) { // 0: whichever camera is selected at the time
-			const QJsonObject cfg = c ? cams.at(c - 1).toObject() : QJsonObject();
-			QMenu *presets = m->addMenu(c ? cfg["name"].toString() : T("Settings.SelectedCamera"));
+	for (int c = 0; c <= cams.size(); c++) { // 0: whichever camera is selected at the time
+		const QJsonObject cfg = cams.at(c - 1).toObject();
+		Entry e{c ? cfg["name"].toString() : T("Settings.SelectedCamera"), {}};
+		if (c)
+			e.options << Option{T("Action.camera_select"), {{"type", "camera_select"}, {"num", c}}};
+		else
+			addAll(e, ptzActions.mid(3));
+		for (const QString &t : ptzActions.mid(0, 2)) {
+			e.options << Option{T("Action." + t), {}};
 			for (int n = 1; n <= (c ? presetCount(cfg) : most); n++)
-				add(presets, presetLabel(cfg, n), {{"type", t}, {"num", n}, {"cam", c}});
+				e.options << Option{presetLabel(cfg, n), {{"type", t}, {"num", n}, {"cam", c}}};
 		}
+		tabs[0] << e;
 	}
-	QMenu *select = ptz->addMenu(T("Action.camera_select"));
-	addAll(select, ptzActions.mid(3, 2));
-	select->addSeparator();
-	for (int c = 1; c <= cams.size(); c++)
-		add(select, cams.at(c - 1)["name"].toString(), {{"type", "camera_select"}, {"num", c}});
-	ptz->addSeparator();
-	addAll(ptz, ptzActions.mid(5));
 
-	QMenu *obs = menu.addMenu(T("Menu.obs"));
-	QMenu *scene = obs->addMenu(T("Action.scene")), *hotkey = obs->addMenu(T("Action.obs_hotkey"));
-	for (const QString &s : scenes)
-		add(scene, s, {{"type", "scene"}, {"text", s}});
-	for (auto k = keys.begin(); k != keys.end(); ++k)
-		if (!k.key().startsWith("Drone.")) // the plugin's own are in the PTZ menu
-			add(hotkey, k.value().isEmpty() ? k.key() : k.value(),
-			    {{"type", "obs_hotkey"}, {"text", k.key()}});
-	obs->addSeparator();
-	addAll(obs, obsActions.mid(1, 7));
+	Entry general{T("Picker.General"), {}}, scene{T("Action.scene"), {}}, hotkey{T("Action.obs_hotkey"), {}};
+	addAll(general, obsActions.mid(1, 7));
+	for (const QString &s : natural(scenes))
+		scene.options << Option{s, {{"type", "scene"}, {"text", s}}};
+	addKeys(hotkey, keys, {{"type", "obs_hotkey"}}, "text");
+	tabs[1] << general << scene << hotkey;
 
-	QMenu *sources = menu.addMenu(T("Menu.source"));
 	for (const QString &name : allSources()) {
 		OBSSourceAutoRelease s = obs_get_source_by_name(qUtf8Printable(name));
 		const uint32_t flags = obs_source_get_output_flags(s);
@@ -114,26 +130,111 @@ static void pickAction(QPushButton *from, const QJsonArray &cams, const QStringL
 		} kinds[] = {{"source_visible", OBS_SOURCE_VIDEO},
 			     {"source_mute", OBS_SOURCE_AUDIO},
 			     {"source_media", OBS_SOURCE_CONTROLLABLE_MEDIA}};
-		QMenu *m = sources->addMenu(name);
+		Entry e{name, {}};
 		QStringList filters;
 		for (const auto &k : kinds)
-			if (flags & k.flag) {
-				addModes(m, {{"type", k.type}, {"text", name}});
-				m->addSeparator();
-			}
+			if (flags & k.flag)
+				addModes(e, {{"type", k.type}, {"text", name}});
+		if (const auto own = hotkeys(s); !own.isEmpty()) {
+			e.options << Option{T("Picker.Hotkeys"), {}};
+			addKeys(e, own, {{"type", "source_hotkey"}, {"text", name}}, "key");
+		}
 		obs_source_enum_filters(
 			s,
 			[](obs_source_t *, obs_source_t *filter, void *data) {
 				static_cast<QStringList *>(data)->append(obs_source_get_name(filter));
 			},
 			&filters);
-		for (const QString &f : std::as_const(filters))
-			addModes(m->addMenu(T("Settings.Filter").arg(f)),
-				 {{"type", "filter"}, {"text", name}, {"filter", f}});
+		for (const QString &f : natural(filters)) {
+			e.options << Option{T("Settings.Filter").arg(f), {}};
+			addModes(e, {{"type", "filter"}, {"text", name}, {"filter", f}});
+		}
+		if (!e.options.isEmpty())
+			tabs[2] << e;
 	}
-	for (QMenu *m : menu.findChildren<QMenu *>())
-		m->setEnabled(!m->isEmpty());
-	menu.exec(from->mapToGlobal(QPoint(0, from->height() + 2)));
+
+	// Open where the current action is, or failing that on its target
+	const QJsonObject was = action; // read-only: [] on the original would add the keys it looks up
+	int tab = 0, row = 0;
+	bool exact = false;
+	for (int t = 0; t < 3; t++)
+		for (int e = 0; e < tabs[t].size(); e++)
+			for (const Option &o : std::as_const(tabs[t][e].options)) {
+				const bool same = o.action == was;
+				if (same || (!exact && o.action["type"] == was["type"] &&
+					     o.action["text"] == was["text"] && o.action["cam"] == was["cam"]))
+					tab = t, row = e;
+				exact |= same;
+			}
+
+	QDialog d(parent);
+	auto *root = new QVBoxLayout(&d), *footer = new QVBoxLayout;
+	auto *bar = new QHBoxLayout, *body = new QHBoxLayout;
+	auto *group = new QButtonGroup(&d);
+	auto *left = new QListWidget, *right = new QListWidget;
+	auto *cancel = new QPushButton(T("Dock.Cancel"));
+	bool picked = false;
+	auto showEntry = [&](int e) {
+		right->clear();
+		for (const Option &o : e < 0 ? QList<Option>() : tabs[tab][e].options) {
+			auto *item = new QListWidgetItem(o.name, right);
+			if (o.action.isEmpty())
+				item->setFlags(Qt::NoItemFlags);
+			item->setData(Qt::UserRole, o.action);
+			if (o.action == was)
+				right->setCurrentItem(item);
+		}
+		right->scrollToItem(right->currentItem(), QAbstractItemView::PositionAtCenter);
+	};
+	auto showTab = [&](int t, int e) {
+		tab = t;
+		left->clear();
+		for (const Entry &entry : std::as_const(tabs[t]))
+			left->addItem(entry.name);
+		left->setCurrentRow(e);
+		left->scrollToItem(left->currentItem(), QAbstractItemView::PositionAtCenter);
+	};
+	auto choose = [&](QListWidgetItem *item) {
+		if (!(item->flags() & Qt::ItemIsEnabled))
+			return;
+		action = item->data(Qt::UserRole).toJsonObject();
+		picked = true;
+		d.accept();
+	};
+	d.setWindowTitle(T("Settings.ChooseAction"));
+	d.resize(620, 440);
+	bar->setContentsMargins(16, 8, 16, 0);
+	bar->setSpacing(4);
+	for (int t = 0; t < 3; t++) {
+		auto *b = new QPushButton(T(QString("Menu.") + (t == 0 ? "ptz" : t == 1 ? "obs" : "source")));
+		b->setProperty("kind", "tab");
+		b->setCheckable(true);
+		b->setChecked(t == tab);
+		group->addButton(b, t);
+		bar->addWidget(b);
+	}
+	bar->addStretch();
+	left->setFixedWidth(220);
+	body->setContentsMargins(12, 12, 12, 0);
+	body->setSpacing(10);
+	body->addWidget(left);
+	body->addWidget(right, 1);
+	footer->setContentsMargins(16, 10, 16, 10);
+	footer->addWidget(cancel, 0, Qt::AlignRight);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+	root->addLayout(bar);
+	root->addWidget(line());
+	root->addLayout(body, 1);
+	root->addLayout(footer);
+	QObject::connect(left, &QListWidget::currentRowChanged, &d, showEntry);
+	QObject::connect(group, &QButtonGroup::idClicked, &d, [&](int t) { showTab(t, 0); });
+	QObject::connect(right, &QListWidget::itemClicked, &d, choose);
+	QObject::connect(right, &QListWidget::itemActivated, &d, choose);
+	QObject::connect(cancel, &QPushButton::clicked, &d, &QDialog::reject);
+	showTab(tab, row);
+	d.exec();
+	return picked;
 }
 
 void controllerPage(Dialog &s)
@@ -256,11 +357,12 @@ void controllerPage(Dialog &s)
 						->setFixedWidth(46);
 				part(row, text.text, text.category < 0 ? "color: #9aa1b2;" : "", true);
 				part(row, "\u25be", "color: #9aa1b2;");
-				QObject::connect(pick, &QPushButton::clicked, &d, [&, b, r, pick] {
-					pickAction(pick, cams, scenes, keys, [&, b, r](const QJsonObject &chosen) {
-						btns[b][r] = chosen;
-						QTimer::singleShot(0, &d, buildCards);
-					});
+				QObject::connect(pick, &QPushButton::clicked, &d, [&, b, r] {
+					QJsonObject chosen = btns[b][r].toObject();
+					if (!pickAction(&d, cams, scenes, keys, chosen))
+						return;
+					btns[b][r] = chosen;
+					QTimer::singleShot(0, &d, buildCards);
 				});
 				QObject::connect(edit, &QPushButton::clicked, &d, [&, b, r, last] {
 					if (last)

@@ -8,10 +8,10 @@ PTZ camera control for OBS Studio: a dock, hotkeys and joystick/gamepad support 
 * **Presets**: 9 per camera in the dock by default, adjustable per camera from 1 to 30. Click to recall, press *Save position* then pick a slot to store, right-click to rename. The last recalled preset stays highlighted until the camera is moved.
 * **Protocols**: VISCA over IP (Sony UDP framing), raw VISCA over UDP (PTZOptics style), VISCA over TCP, VISCA serial (RS-232/422) and ONVIF.
 * **Controller / joystick**: any device SDL3 recognises. Map axes to pan, tilt, zoom or focus (with invert and deadzone) and map buttons and hat directions to actions. A button can run several actions in order (for example select a camera, recall a preset, then switch scene).
-* **Button actions**, picked from one menu per action in three groups:
+* **Button actions**, picked in a dialog with one tab per group: choose what to act on in the list on the left, then what to do with it on the right. Lists are in natural order, and editing an action reopens the dialog on its current choice.
   * *PTZ camera*: recall/save a preset on the selected camera or a specific one, next/previous/specific camera, pan/tilt/zoom/focus, autofocus toggle, one-push AF, speed up/down, home.
   * *OBS*: switch scene, transition preview to program, start/stop streaming, recording and the virtual camera, pause recording, toggle studio mode, save replay, trigger an OBS hotkey.
-  * *Source / filter*: show/hide a source in the current scene, mute/unmute, media play/pause/restart/stop, enable/disable a filter. Each can toggle or set a fixed state.
+  * *Source / filter*: show/hide a source in the current scene, mute/unmute, media play/pause/restart/stop, enable/disable a filter (each can toggle or set a fixed state), and any hotkey the source registers (scene item show/hide, push-to-talk, hotkeys plugins add for a source or its filters).
 * **OBS hotkeys**: movement, zoom, focus, camera selection, speed, home and preset 1-9 recall appear under Settings → Hotkeys prefixed with `Drone:`.
 * **Linked sources**: link a camera to an OBS source so the dock selects that camera when its source is in the current scene (the preview scene in studio mode).
 * **Live lock**: movement and preset recall are blocked while the camera's linked source is on program. The dock shows a banner with an *Unlock* override. Lock and scene-follow are set per camera.

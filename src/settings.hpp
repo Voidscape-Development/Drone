@@ -21,10 +21,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "ui.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QCollator>
 #include <QComboBox>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QPainter>
 #include <QScrollArea>
@@ -32,6 +34,24 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QStackedWidget>
 #include <obs-frontend-api.h>
 #include <obs.hpp>
+
+// Natural order: "Camera 2" before "Camera 10", whatever the case
+inline const QCollator &naturalOrder()
+{
+	static const QCollator order = [] {
+		QCollator c(QLocale::English); // the "C" locale would compare plain code points
+		c.setNumericMode(true);
+		c.setCaseSensitivity(Qt::CaseInsensitive);
+		return c;
+	}();
+	return order;
+}
+
+inline QStringList natural(QStringList names)
+{
+	std::sort(names.begin(), names.end(), naturalOrder());
+	return names;
+}
 
 inline QStringList sourceNames()
 {
@@ -43,7 +63,7 @@ inline QStringList sourceNames()
 			return true;
 		},
 		&names);
-	return names;
+	return natural(names);
 }
 
 // Everything a button can act on: inputs of any kind, then scenes
@@ -56,7 +76,7 @@ inline QStringList allSources()
 	};
 	obs_enum_sources(add, &names);
 	obs_enum_scenes(add, &names);
-	return names;
+	return natural(names);
 }
 
 inline QStringList sceneNames()
@@ -69,20 +89,27 @@ inline QStringList sceneNames()
 	return names;
 }
 
-// Hotkey name -> description. Only OBS's own and plugins' hotkeys: a source's are named alike for
-// every source, and the source actions cover them.
-inline QMap<QString, QString> hotkeys()
+// Hotkey name -> description: OBS's own and plugins' hotkeys, or the ones registered on a source,
+// which include those of its filters and, for a scene, of its items. A source's are named alike for
+// every source, so they are told apart by their owner.
+inline QMap<QString, QString> hotkeys(obs_source_t *owner = nullptr)
 {
-	QMap<QString, QString> keys;
+	struct Ctx {
+		obs_source_t *owner;
+		QMap<QString, QString> keys;
+	} ctx{owner, {}};
 	obs_enum_hotkeys(
 		[](void *data, obs_hotkey_id, obs_hotkey_t *key) {
-			if (obs_hotkey_get_registerer_type(key) == OBS_HOTKEY_REGISTERER_FRONTEND)
-				static_cast<QMap<QString, QString> *>(data)->insert(obs_hotkey_get_name(key),
-										    obs_hotkey_get_description(key));
+			auto *x = static_cast<Ctx *>(data);
+			auto *by = static_cast<obs_weak_source_t *>(obs_hotkey_get_registerer(key));
+			const bool source = obs_hotkey_get_registerer_type(key) == OBS_HOTKEY_REGISTERER_SOURCE;
+			if (x->owner ? source && obs_weak_source_references_source(by, x->owner)
+				     : obs_hotkey_get_registerer_type(key) == OBS_HOTKEY_REGISTERER_FRONTEND)
+				x->keys.insert(obs_hotkey_get_name(key), obs_hotkey_get_description(key));
 			return true;
 		},
-		&keys);
-	return keys;
+		&ctx);
+	return ctx.keys;
 }
 
 using SceneMoves = QPair<QString, QJsonArray>;

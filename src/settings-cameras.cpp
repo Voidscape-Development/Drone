@@ -88,6 +88,13 @@ void camerasPage(Dialog &s)
 	formBox->setLayout(form);
 
 	std::function<void()> listCams, loadForm;
+	// What a probe depends on; a camera's status only goes stale when this changes
+	auto link = [](const QJsonValue &c) { // read as the form shows them, so unset fields compare equal
+		QJsonArray a{c["type"], c["port"].toInt(52381), c["baud"].toInt(9600), c["address"].toInt(1)};
+		for (const char *key : {"host", "serial", "user", "pass"})
+			a << c[key].toString();
+		return a;
+	};
 	auto showResult = [=](int state, const QString &text) {
 		result->setVisible(!text.isEmpty());
 		result->setText(
@@ -166,8 +173,9 @@ void camerasPage(Dialog &s)
 		c["source"] = source->currentData().toString();
 		c["lock"] = lockLive->isChecked();
 		c["follow"] = follow->isChecked();
+		if (link(c) != link(cams[row]))
+			status[row] = 0;
 		cams[row] = c;
-		status[row] = 0;
 		listCams();
 	};
 	for (QLineEdit *e : {name, host, serial, user, pass})
@@ -190,7 +198,7 @@ void camerasPage(Dialog &s)
 		Camera *cam = c["type"] == "onvif" ? createOnvif(c, &d) : createVisca(c, &d);
 		cam->probe([&, cam, c, i, report](bool ok, int ms) {
 			cam->deleteLater();
-			if (i >= cams.size() || cams[i].toObject() != c)
+			if (i >= cams.size() || link(cams[i]) != link(c))
 				return; // edited or removed while the probe was running
 			status[i] = ok ? 1 : 2;
 			listCams();

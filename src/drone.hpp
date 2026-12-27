@@ -60,14 +60,15 @@ Camera *createOnvif(const QJsonObject &cfg, QObject *parent);
 
 inline const QStringList cameraTypes = {"visca-udp", "visca-udp-raw", "visca-tcp", "visca-serial", "onvif"};
 // Button actions by category. PTZ ones after the first three take no argument and get an OBS hotkey.
-// An action is {type, num, cam, text, filter, mode}; mode is 0 toggle, 1 on, 2 off.
+// An action is {type, num, cam, text, filter, mode, key, label}; mode is 0 toggle, 1 on, 2 off. A
+// source_hotkey is the hotkey named key (shown as label) that source text registered.
 inline const QStringList ptzActions = {"preset_recall", "preset_save", "camera_select", "camera_next", "camera_prev",
 				       "pan_left",      "pan_right",   "tilt_up",       "tilt_down",   "zoom_in",
 				       "zoom_out",      "focus_near",  "focus_far",     "af_toggle",   "one_push",
 				       "speed_up",      "speed_down",  "home"};
 inline const QStringList obsActions = {"scene", "transition", "stream",      "record",    "record_pause",
 				       "vcam",  "studio",     "replay_save", "obs_hotkey"};
-inline const QStringList sourceActions = {"source_visible", "source_mute", "source_media", "filter"};
+inline const QStringList sourceActions = {"source_visible", "source_mute", "source_media", "filter", "source_hotkey"};
 inline const QStringList axisFuncs = {"none", "pan", "tilt", "zoom", "focus"};
 
 class Joystick : public QObject {
