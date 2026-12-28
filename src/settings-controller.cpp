@@ -184,7 +184,10 @@ static bool pickAction(QWidget *parent, const QJsonArray &cams, const QStringLis
 			if (o.action == was)
 				right->setCurrentItem(item);
 		}
-		right->scrollToItem(right->currentItem(), QAbstractItemView::PositionAtCenter);
+		if (right->currentItem())
+			right->scrollToItem(right->currentItem(), QAbstractItemView::PositionAtCenter);
+		else
+			right->scrollToTop(); // clear() keeps the old scroll position
 	};
 	auto showTab = [&](int t, int e) {
 		tab = t;
