@@ -334,10 +334,20 @@ void Drone::save()
 		written = json;
 }
 
+// A source goes on or off preview/program for many reasons besides a scene switch (startup, a finished
+// transition, item visibility), and on any thread
+static const char *const tallySignals[] = {"source_activate", "source_deactivate", "source_show", "source_hide"};
+static void tallyChanged(void *, calldata_t *)
+{
+	QMetaObject::invokeMethod(drone, &Drone::changed, Qt::QueuedConnection);
+}
+
 bool obs_module_load(void)
 {
 	drone = new Drone;
 	drone->load();
+	for (const char *sig : tallySignals)
+		signal_handler_connect(obs_get_signal_handler(), sig, tallyChanged, nullptr);
 	obs_frontend_add_dock_by_id("drone-ptz-dock", obs_module_text("Dock.Title"),
 				    createDock(static_cast<QWidget *>(obs_frontend_get_main_window())));
 	obs_frontend_add_save_callback(
@@ -361,6 +371,8 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	for (const char *sig : tallySignals)
+		signal_handler_disconnect(obs_get_signal_handler(), sig, tallyChanged, nullptr);
 	delete drone;
 	drone = nullptr;
 }
